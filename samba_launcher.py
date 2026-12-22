@@ -100,6 +100,7 @@ class SambaLauncher(QWidget):
         self.durum = sunucu.Durum(SORULUYOR)
         self.mesgul = False
         self.oyunda = False
+        self.gosterildi = False
         self.kendiliginden_acildi = False
         self.bekleyenler = []
         self.cerceve = None
@@ -467,6 +468,9 @@ class SambaLauncher(QWidget):
     # ---------- pencere ----------
     def showEvent(self, e):
         super().showEvent(e)
+        if not self.gosterildi:        # ilk açılışta imleç kullanıcı adında olsun
+            self.gosterildi = True
+            QTimer.singleShot(0, self.ad_girdi.setFocus)
         self._canlandir()
 
     def _canlandir(self):

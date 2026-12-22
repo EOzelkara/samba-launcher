@@ -11,6 +11,8 @@ from PyQt5.QtWidgets import QWidget
 
 from tema import GECE
 
+# numpy'nin OpenBLAS'ı her çekirdek için bellek ayırır (20 çekirdekte ~600 MB); burada gerekmiyor.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 try:
     import cv2
     import numpy as np
