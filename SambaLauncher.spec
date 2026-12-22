@@ -2,7 +2,7 @@
 import os
 from PyInstaller.utils.hooks import collect_dynamic_libs
 
-veriler = [("samba.png", "."), ("muzik.wav", "."), ("yazi", "yazi")]
+veriler = [("samba.png", "."), ("samba.ico", "."), ("muzik.wav", "."), ("yazi", "yazi")]
 if os.path.exists(os.path.join("paket", "backroundvideo.mp4")):
     veriler.append((os.path.join("paket", "backroundvideo.mp4"), "."))
 
@@ -29,4 +29,4 @@ a.datas = [d for d in a.datas if gerekli(d)]
 
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="SambaLauncher", console=False, upx=False,
-          icon="samba.ico" if os.path.exists("samba.ico") else None)
+          icon="samba.ico")

@@ -550,7 +550,7 @@ def uygulama_olustur(argv):
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(argv)
     tema.yazi_tiplerini_yukle(kaynak_yolu)
-    app.setWindowIcon(QIcon(kaynak_yolu("samba.png")))
+    app.setWindowIcon(QIcon(kaynak_yolu("samba.ico")))
     return app
 
 
