@@ -24,6 +24,9 @@ SURUM = "1.21.11"
 JOIN_TIMEOUT = 150      # saniye: oyun açıldıktan sonra sunucuya girilmezse kapat
 LEAVE_GRACE = 1.5       # saniye: sunucu bağlantısı bu kadar süre yoksa oyunu kapat
 PATCH_VERSION = "v2"    # logo yama mantığı değişirse artır
+# Java, TEMP yolunda Türkçe harf olan bazı Windows hesaplarında "Unable to establish loopback connection" verir.
+# Var olmayan bir klasör gösterilince eski yönteme (TCP döngüsü) döner ve oyun sunucuya bağlanabilir.
+LOOPBACK_BAYRAGI = "-Djdk.net.unixdomain.tmpdir=C:/sambasmp-yok-boyle-klasor"
 
 # Oyunun kapanma nedenleri
 KOPTU, SURE, TEK, COKTU, KAPATTI = "koptu", "sure", "tek", "coktu", "kapatti"
@@ -43,7 +46,7 @@ def secenekler(oyuncu, adres, port):
         "username": oyuncu,
         "uuid": "",
         "token": "",
-        "jvmArguments": ["-Xms512M", f"-Xmx{bellek_mb()}M"],
+        "jvmArguments": ["-Xms512M", f"-Xmx{bellek_mb()}M", LOOPBACK_BAYRAGI],
         "quickPlayMultiplayer": adres if port is None else f"{adres}:{port}",
     }
 
