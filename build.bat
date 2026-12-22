@@ -9,8 +9,8 @@ if errorlevel 1 set "PY=py"
 %PY% -m pip install -r requirements.txt pyinstaller
 if errorlevel 1 goto hata
 
-rem Videoyu kucultur. Baska klasordeki video icin: build.bat "C:\yol\backroundvideo.mp4"
-%PY% video_hazirla.py %1
+rem Videoyu hazirlar. Klip vermek icin: build.bat "C:\yol\a.mp4" "C:\yol\b.mp4" (sirayla baglanir)
+%PY% video_hazirla.py %*
 if errorlevel 1 goto hata
 
 if exist dist\SambaLauncher.exe del dist\SambaLauncher.exe

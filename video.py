@@ -21,7 +21,6 @@ except ImportError:
 
 VIDEO_UZANTILARI = (".mp4", ".mov", ".avi", ".wmv", ".mkv", ".webm", ".m4v")
 VIDEO_ADLARI = ("backroundvideo", "backgroundvideo")
-UST_ORAN = 0.69     # karenin alt kısmındaki gömülü yazı ve logo gösterilmez (launcher kendi logosunu çiziyor)
 
 
 def videoyu_bul():
@@ -113,7 +112,6 @@ class VideoView(QWidget):
             for _ in range(atla):
                 cap.grab()
             if not self._mesgul.is_set():    # arayüz yetişemiyorsa kareyi atla, kuyruk büyümesin
-                kare = kare[:int(kare.shape[0] * UST_ORAN)]
                 fh, fw = kare.shape[:2]
                 olcek = max(tw / fw, th / fh)
                 nw, nh = max(tw, int(fw * olcek + 0.5)), max(th, int(fh * olcek + 0.5))
