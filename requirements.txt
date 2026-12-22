@@ -1,0 +1,6 @@
+PyQt5
+minecraft-launcher-lib
+psutil
+opencv-python
+numpy
+imageio-ffmpeg
