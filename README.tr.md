@@ -30,6 +30,7 @@ Samba Launcher web sitesi hesabınla giriş yapar, doğru Minecraft sürümünü
 - **Sunucu durumu:** açık (oyuncu sayısıyla), kapalı ya da internet yok olarak gösterilir. Sunucu kapalıyken oyun başlatılmaz.
 - **Sunucu adresi kutusu:** adres değişirse `ad` ya da `ad:port` yaz; tek düğmeyle varsayılana dönülür.
 - **Web sitesi hesabı:** oyuncu adı hesaptan gelir. Şifre yalnızca hesap sunucusuna gönderilir ve hiçbir yere kaydedilmez.
+- **Önce giriş, sunucu açılınca oyun:** sunucu kapalıyken de giriş yapılır. Ardından yeşil **HAZIR** düğmesi bekler; sunucu açıkken oyunu başlatır. "Hesap değiştir" forma döner, oturum launcher kapanınca biter.
 - **Bağlantı bekçisi:** bağlantı koparsa, tek kişilik dünya açılırsa ya da 150 saniye içinde sunucuya girilmezse oyunu kapatır, geri gelip nedenini söyler.
 - **Ada bloğu penceresi:** girintili çıkıntılı saydam kenarlar, bloklardan kendini kuran logo, arka plan videosu ve özgün döngü müziği.
 - **Ayrı oyun klasörü:** `.sambasmp` klasörünü kullanır, normal Minecraft'ına dokunmaz.
@@ -47,16 +48,17 @@ python -m pip install -r requirements.txt
 
 ## Kullanım
 
-Başlatıcıyı çalıştır, web sitesi hesabının kullanıcı adını ve şifresini yaz, başlatma düğmesine bas.
+Başlatıcıyı çalıştır, web sitesi hesabının kullanıcı adı ve şifresiyle giriş yap (**GİRİŞ YAP**), sonra oyunu başlatmak için **HAZIR** düğmesine bas.
 
 ```bash
 python samba_launcher.py
 ```
 
-`.exe` üretmek için `build.bat` çalıştır. Arka plan videosu eklemek için yolunu ver; video sessiz olarak yeniden kodlanır, özgün dosya değişmez. Videonun alt kısmı gösterilmez.
+`.exe` üretmek için `build.bat` çalıştır. Arka plan videosu için yolunu ya da sırayla birkaç klip ver: klipler pikselleşme geçişleriyle dikişsiz bir döngüye bağlanır, 960x544 boyutunda ve sessiz olarak yeniden kodlanır. Özgün dosyalar değişmez.
 
 ```bash
 build.bat "C:\path\to\backroundvideo.mp4"
+build.bat "C:\path\a.mp4" "C:\path\b.mp4" "C:\path\c.mp4"
 ```
 
 ## Proje yapısı
@@ -74,6 +76,7 @@ SambaLauncher.spec
 build.bat
 requirements.txt
 samba.png
+samba.ico
 muzik.wav
 yazi/
 docs/

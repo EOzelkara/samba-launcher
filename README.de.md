@@ -30,6 +30,7 @@ Samba Launcher meldet dich mit deinem Konto der SambaSMP-Website an, installiert
 - **Serverstatus:** zeigt offen (mit Spielerzahl), geschlossen oder kein Internet. Solange der Server geschlossen ist, startet das Spiel nicht.
 - **Feld für die Serveradresse:** bei geänderter Adresse `name` oder `name:port` eingeben; ein Knopf stellt den Standard wieder her.
 - **Website-Konto:** der Spielername kommt aus dem Konto. Das Passwort geht nur an den Kontoserver und wird nie gespeichert.
+- **Erst anmelden, spielen wenn offen:** die Anmeldung klappt auch bei geschlossenem Server. Danach wartet ein grüner **HAZIR**-Knopf (bereit), der das Spiel startet, sobald der Server offen ist. „Hesap değiştir“ wechselt das Konto; die Sitzung endet mit dem Launcher.
 - **Verbindungswächter:** schließt das Spiel, wenn die Verbindung abbricht, eine Einzelspielerwelt startet oder nach 150 Sekunden niemand beigetreten ist, kehrt zurück und nennt den Grund.
 - **Inselblock-Fenster:** gezackte durchsichtige Ränder, ein Logo, das sich aus Blöcken zusammensetzt, Videohintergrund und eigene Musik in Schleife.
 - **Eigener Spielordner:** verwendet `.sambasmp`, das normale Minecraft bleibt unberührt.
@@ -47,16 +48,17 @@ python -m pip install -r requirements.txt
 
 ## Verwendung
 
-Launcher starten, Benutzernamen und Passwort des Website-Kontos eingeben und die Startschaltfläche drücken.
+Launcher starten, mit Benutzernamen und Passwort des Website-Kontos anmelden (**GİRİŞ YAP**), dann zum Starten des Spiels **HAZIR** drücken.
 
 ```bash
 python samba_launcher.py
 ```
 
-Zum Erstellen der `.exe` `build.bat` ausführen. Für ein Hintergrundvideo dessen Pfad angeben; es wird ohne Ton neu kodiert, das Original bleibt unverändert. Der untere Teil des Videos wird nicht angezeigt.
+Zum Erstellen der `.exe` `build.bat` ausführen. Für ein Hintergrundvideo dessen Pfad oder mehrere Clips in Reihenfolge angeben: sie werden mit Pixel-Übergängen zu einer nahtlosen Schleife verbunden und ohne Ton in 960x544 neu kodiert. Die Originale bleiben unverändert.
 
 ```bash
 build.bat "C:\path\to\backroundvideo.mp4"
+build.bat "C:\path\a.mp4" "C:\path\b.mp4" "C:\path\c.mp4"
 ```
 
 ## Projektstruktur
@@ -74,6 +76,7 @@ SambaLauncher.spec
 build.bat
 requirements.txt
 samba.png
+samba.ico
 muzik.wav
 yazi/
 docs/

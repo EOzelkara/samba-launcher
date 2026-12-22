@@ -30,6 +30,7 @@ Samba Launcher signs you in with your SambaSMP website account, installs the rig
 - **Server status:** shows open (with player count), closed or no internet. It does not start the game while the server is closed.
 - **Server address box:** type `name` or `name:port` when the address changes; one button restores the default.
 - **Website account:** the player name comes from the account. The password is sent only to the account server and is never saved.
+- **Sign-in first, play when open:** signing in works even while the server is closed. A green **HAZIR** (ready) button then waits; it starts the game once the server is open. "Hesap değiştir" switches accounts, and the session ends when the launcher closes.
 - **Connection guard:** closes the game when the connection drops, when a single-player world starts or when nobody joins within 150 seconds, then comes back and says why.
 - **Island-block window:** jagged see-through edges, a logo that builds itself from blocks, background video and original looping music.
 - **Separate game folder:** uses `.sambasmp`, so your normal Minecraft stays untouched.
@@ -47,16 +48,17 @@ python -m pip install -r requirements.txt
 
 ## Usage
 
-Run the launcher, enter the user name and password of your website account and press the start button.
+Run the launcher, sign in with the user name and password of your website account (**GİRİŞ YAP**), then press **HAZIR** to start the game.
 
 ```bash
 python samba_launcher.py
 ```
 
-To build the `.exe`, run `build.bat`. To include a background video, pass its path; it is re-encoded without sound and the original file is not changed. The bottom part of the video is not shown.
+To build the `.exe`, run `build.bat`. To include a background video, pass its path, or several clips in order: they are joined with pixelate transitions into a seamless loop, re-encoded without sound at 960x544. The original files are not changed.
 
 ```bash
 build.bat "C:\path\to\backroundvideo.mp4"
+build.bat "C:\path\a.mp4" "C:\path\b.mp4" "C:\path\c.mp4"
 ```
 
 ## Project structure
@@ -74,6 +76,7 @@ SambaLauncher.spec
 build.bat
 requirements.txt
 samba.png
+samba.ico
 muzik.wav
 yazi/
 docs/
