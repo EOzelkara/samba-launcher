@@ -268,13 +268,21 @@ class AnimatedButton(QPushButton):
             QPushButton {{
                 background-color: {color};
                 color: white;
+                border: 2px solid transparent;
                 border-radius: 6px;
-                padding: 15px;
+                padding: 13px;
                 font-size: 16px;
                 font-weight: bold;
                 letter-spacing: 1px;
             }}
+            QPushButton:focus {{ border: 2px solid #ffffff; }}
         """
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.click()
+        else:
+            super().keyPressEvent(event)
 
 
 # ==========================================
@@ -613,10 +621,10 @@ class SambaLauncher(QWidget):
 
         # ÜST BAR
         top_bar = QFrame()
-        top_bar.setFixedHeight(35)
+        top_bar.setFixedHeight(42)
         top_bar.setStyleSheet("background: rgba(0, 0, 0, 100);")
         top_layout = QHBoxLayout(top_bar)
-        top_layout.setContentsMargins(0, 5, 10, 0)
+        top_layout.setContentsMargins(0, 5, 10, 5)
         top_layout.setSpacing(5)
 
         top_layout.addSpacerItem(QSpacerItem(40, 20, QSizePolicy.Expanding, QSizePolicy.Minimum))
@@ -624,27 +632,31 @@ class SambaLauncher(QWidget):
         btn_style = """
             QPushButton { background: transparent; color: #a0a0a0; border: 1px solid rgba(255,255,255,40); border-radius: 4px; font-size: 12px; }
             QPushButton:hover { background: rgba(255, 255, 255, 30); color: white; border: 1px solid rgba(255,255,255,80);}
+            QPushButton:focus { color: white; border: 1px solid #ffffff; }
         """
 
         self.btn_mute = QPushButton("Ses: Açık")
-        self.btn_mute.setFixedSize(80, 25)
+        self.btn_mute.setFixedSize(80, 32)
         self.btn_mute.setStyleSheet(btn_style)
         self.btn_mute.setCursor(Qt.PointingHandCursor)
         self.btn_mute.clicked.connect(self.toggle_mute)
         top_layout.addWidget(self.btn_mute)
 
         self.btn_min = QPushButton("—")
-        self.btn_min.setFixedSize(35, 25)
+        self.btn_min.setFixedSize(44, 32)
         self.btn_min.setStyleSheet(btn_style)
         self.btn_min.clicked.connect(self.showMinimized)
 
         self.btn_close = QPushButton("X")
-        self.btn_close.setFixedSize(35, 25)
+        self.btn_close.setFixedSize(44, 32)
         self.btn_close.setStyleSheet(btn_style.replace("rgba(255, 255, 255, 30)", "#e74c3c"))
         self.btn_close.clicked.connect(self.close)
 
         top_layout.addWidget(self.btn_min)
         top_layout.addWidget(self.btn_close)
+        for button, name in ((self.btn_mute, "Sesi aç/kapat"), (self.btn_min, "Küçült"), (self.btn_close, "Kapat")):
+            button.setAccessibleName(name)
+            button.setToolTip(name)
         main_layout.addWidget(top_bar)
 
         # ORTA ALAN
@@ -690,10 +702,10 @@ class SambaLauncher(QWidget):
         form_frame.setGraphicsEffect(form_shadow)
 
         form_layout = QVBoxLayout(form_frame)
-        form_layout.setContentsMargins(30, 30, 30, 30)
-        form_layout.setSpacing(15)
+        form_layout.setContentsMargins(30, 16, 30, 15)
+        form_layout.setSpacing(10)
 
-        input_style = """
+        self.input_style = input_style = """
             QLineEdit {
                 background-color: rgba(30, 35, 55, 200); color: #ffffff; border: 1px solid rgba(80, 90, 120, 150);
                 border-radius: 6px; padding: 14px 15px; font-size: 15px;
@@ -701,12 +713,24 @@ class SambaLauncher(QWidget):
             QLineEdit:focus { border: 1px solid #3e63dd; background-color: rgba(40, 45, 70, 220); }
         """
 
+        label_style = "color: #e2e8f0; font-size: 13px; font-weight: bold; background: transparent; border: none;"
+        username_label = QLabel("Kullanıcı Adı")
+        username_label.setStyleSheet(label_style)
+        form_layout.addWidget(username_label)
+
         self.username_input = QLineEdit()
+        username_label.setBuddy(self.username_input)
+        self.username_input.textChanged.connect(lambda: self.username_input.setStyleSheet(self.input_style))
         self.username_input.setPlaceholderText("Kullanıcı Adı")
         self.username_input.setStyleSheet(input_style)
         form_layout.addWidget(self.username_input)
 
+        password_label = QLabel("Şifre")
+        password_label.setStyleSheet(label_style)
+        form_layout.addWidget(password_label)
+
         self.password_input = QLineEdit()
+        password_label.setBuddy(self.password_input)
         self.password_input.setPlaceholderText("Şifre")
         self.password_input.setEchoMode(QLineEdit.Password)
         self.password_input.setStyleSheet(input_style)
@@ -714,13 +738,17 @@ class SambaLauncher(QWidget):
 
         self.play_button = AnimatedButton("GİRİŞ YAP", "#3e63dd", "#5a82f5")
         self.play_button.clicked.connect(self.start_game)
+        # click() devre dışı düğmede bir şey yapmaz: iş sürerken Enter ikinci kez başlatmaz
+        self.username_input.returnPressed.connect(self.play_button.click)
+        self.password_input.returnPressed.connect(self.play_button.click)
         form_layout.addWidget(self.play_button)
 
         self.register_btn = QPushButton("HESAP OLUŞTUR (WEB SİTESİ)")
         self.register_btn.setCursor(Qt.PointingHandCursor)
         self.register_btn.setStyleSheet("""
-            QPushButton { background: transparent; color: #60a5fa; border: none; font-size: 13px; font-weight: bold; margin-top: 5px; }
+            QPushButton { background: transparent; color: #60a5fa; border: 1px solid transparent; border-radius: 4px; padding: 4px 8px; font-size: 13px; font-weight: bold; margin-top: 5px; }
             QPushButton:hover { text-decoration: underline; color: #93c5fd; }
+            QPushButton:focus { border: 1px solid #93c5fd; }
         """)
         self.register_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://zingy-sable-6a955f.netlify.app/#contact")))
         form_layout.addWidget(self.register_btn, alignment=Qt.AlignCenter)
@@ -739,6 +767,7 @@ class SambaLauncher(QWidget):
             QProgressBar { border: none; background-color: rgba(255,255,255,20); border-radius: 2px;}
             QProgressBar::chunk { background-color: #3e63dd; border-radius: 2px; }
         """)
+        self.progress_bar.setVisible(False)     # iş başlayana kadar gizli
         form_layout.addWidget(self.progress_bar)
 
         center_layout.addWidget(form_frame, alignment=Qt.AlignCenter)
@@ -752,6 +781,12 @@ class SambaLauncher(QWidget):
         footer.setStyleSheet("color: #e2e8f0; font-size: 13px; background: transparent; margin-bottom: 25px;")
         self.add_shadow(footer)
         main_layout.addWidget(footer)
+
+        order = (self.username_input, self.password_input, self.play_button, self.register_btn,
+                 self.btn_mute, self.btn_min, self.btn_close)
+        for first, second in zip(order, order[1:]):
+            QWidget.setTabOrder(first, second)
+        self.username_input.setFocus()
 
     def add_shadow(self, widget):
         shadow = QGraphicsDropShadowEffect()
@@ -873,20 +908,27 @@ class SambaLauncher(QWidget):
                 return True
         return False
 
+    def mark_username_error(self):
+        self.username_input.setStyleSheet(self.input_style + "QLineEdit, QLineEdit:focus { border: 1px solid #ef4444; }")
+        self.username_input.setFocus()
+
     def start_game(self):
         username = self.username_input.text().strip()
 
         if len(username) < 3:
             self.status_label.setText("Lütfen geçerli bir kullanıcı adı girin.")
             self.status_label.setStyleSheet("color: #ef4444; font-size: 13px; font-weight: bold; background: transparent;")
+            self.mark_username_error()
             return
 
         if self.check_if_banned(username):
             self.status_label.setText("⛔ BU HESAP SUNUCUDAN UZAKLAŞTIRILDI!")
             self.status_label.setStyleSheet("color: #ef4444; font-size: 14px; font-weight: bold; background: transparent;")
+            self.mark_username_error()
             return
 
         self.play_button.setEnabled(False)
+        self.progress_bar.setVisible(True)
         self.play_button.setText("BAĞLANILIYOR...")
         self.play_button.setStyleSheet("QPushButton { background-color: #475569; color: white; border-radius: 6px; padding: 15px; font-size: 16px; font-weight: bold; }")
 
