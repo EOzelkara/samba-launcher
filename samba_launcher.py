@@ -547,35 +547,34 @@ class GuardThread(QThread):
         joined = False
         lost_since = None
 
-        while self.process.poll() is None:
-            now = time.time()
+        try:
+            while self.process.poll() is None:
+                now = time.time()
 
-            if self.singleplayer_started():
-                self.kill_game()
-                break
-
-            if self.is_connected_to_server():
-                joined = True
-                lost_since = None
-            elif joined:
-                # Sunucuya girmişti ama bağlantı koptu -> kapat
-                if lost_since is None:
-                    lost_since = now
-                elif now - lost_since >= LEAVE_GRACE:
+                if self.singleplayer_started():
                     self.kill_game()
                     break
-            elif now - self.started_at > JOIN_TIMEOUT:
-                # Hiç sunucuya girmedi -> kapat
-                self.kill_game()
-                break
 
-            time.sleep(0.1)
+                if self.is_connected_to_server():
+                    joined = True
+                    lost_since = None
+                elif joined:
+                    # Sunucuya girmişti ama bağlantı koptu -> kapat
+                    if lost_since is None:
+                        lost_since = now
+                    elif now - lost_since >= LEAVE_GRACE:
+                        self.kill_game()
+                        break
+                elif now - self.started_at > JOIN_TIMEOUT:
+                    # Hiç sunucuya girmedi -> kapat
+                    self.kill_game()
+                    break
 
-        if self.log_file:
-            try:
+                time.sleep(0.1)
+        finally:
+            # hata çıksa da latest.log açık kalmasın
+            if self.log_file:
                 self.log_file.close()
-            except Exception:
-                pass
         self.game_closed.emit()
 
 
@@ -936,4 +935,4 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
     launcher = SambaLauncher()
     launcher.show()
-    sys.exit(app.exec_())
+    sys.exit(app.exec_())
