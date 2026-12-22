@@ -291,20 +291,19 @@ class BlokDugme(QAbstractButton):
 # ---------- ödül tacı ve imza ----------
 class Tac(QWidget):
     """Girişten sonra görünen durağan pikselli altın taç ve birkaç yıldız."""
-    DESEN = (   # o: kontur, a: açık altın, g: altın, k: koyu altın, t: turkuaz taş, v: turuncu taş
-        "......oo......",
-        ".....oaao.....",
-        "oo....ogo...oo",
-        "oao..oaggo.oao",
-        "oaaooaggggooko",
-        "oaggaggggggkko",
-        "oaggggggggggko",
-        "oagvggttgggvko",
-        "oaggggttgggkko",
-        "okkkkkkkkkkkko",
-        "oooooooooooooo",
+    DESEN = (   # a: açık altın, g: altın, k: koyu altın, t: turkuaz taş, v: turuncu taş
+        "......a......",
+        ".....aag.....",
+        "a....agg....a",
+        "aa..aaggg..ag",
+        "aga.agggg.agk",
+        "aggaggggggggk",
+        "aggggggggggkk",
+        "agvggtttggvkk",
+        "aggggtttggggk",
+        "kkkkkkkkkkkkk",
     )
-    RENK = {"o": GECE, "a": ALTIN_ACIK, "g": ALTIN, "k": ALTIN_KOYU, "t": "#7FD4D0", "v": VURGU}
+    RENK = {"a": ALTIN_ACIK, "g": ALTIN, "k": ALTIN_KOYU, "t": "#7FD4D0", "v": VURGU}
     YILDIZLAR = ((-104, 28, ALTIN), (-84, 84, ALTIN_KOYU), (100, 16, ALTIN_ACIK), (84, 72, ALTIN))
 
     def paintEvent(self, _):
@@ -312,10 +311,12 @@ class Tac(QWidget):
         hucre = 8
         x0 = (self.width() - len(self.DESEN[0]) * hucre) // 2
         y0 = (self.height() - len(self.DESEN) * hucre) // 2
-        for y, satir in enumerate(self.DESEN):
-            for x, c in enumerate(satir):
-                if c in self.RENK:
-                    p.fillRect(x0 + x * hucre, y0 + y * hucre, hucre, hucre, QColor(self.RENK[c]))
+        for kayma, renk in ((4, GECE), (0, None)):      # önce 4 px gölge, sonra taç
+            for y, satir in enumerate(self.DESEN):
+                for x, c in enumerate(satir):
+                    if c in self.RENK:
+                        p.fillRect(x0 + x * hucre + kayma, y0 + y * hucre + kayma, hucre, hucre,
+                                   QColor(renk or self.RENK[c]))
         for dx, dy, renk in self.YILDIZLAR:          # artı biçiminde 4 px pikseller
             x, y = self.width() // 2 + dx - 2, y0 + dy
             p.fillRect(x - 4, y, 12, 4, QColor(renk))

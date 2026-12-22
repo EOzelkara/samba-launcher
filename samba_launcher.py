@@ -227,7 +227,7 @@ class SambaLauncher(QWidget):
         self.hazir_dugme.setGeometry(24, 272, 336, 88)
         self.hazir_dugme.clicked.connect(self.oyuna_gir)
         self.hesap_dugme = BlokDugme("Hesap değiştir", hazir, "tas", 20)
-        self.hesap_dugme.setGeometry(96, 448, 192, 44)
+        self.hesap_dugme.setGeometry(96, 456, 192, 44)
         self.hesap_dugme.clicked.connect(self.hesap_degistir)
         hazir.hide()
 
@@ -255,7 +255,7 @@ class SambaLauncher(QWidget):
         self.hazir_alani.setVisible(hazir)
         if hazir:
             self.mesaj.setGeometry(24, 376, 336, 56)
-            self.ilerleme.setGeometry(24, 432, 336, 8)
+            self.ilerleme.setGeometry(24, 432, 336, 16)
             self.mesaj.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
             # 16 harflik geniş adlar da sığsın
             boyut = 48
