@@ -15,7 +15,7 @@ import sunucu
 import tema
 import video
 from sunucu import ACIK, KAPALI, SORULUYOR, YOK
-from tema import BlokDugme, CanliLogo, Panel, Tabela
+from tema import BlokDugme, CanliLogo, Panel, Tabela, Tac
 
 try:
     import winsound
@@ -100,6 +100,9 @@ class SambaLauncher(QWidget):
         self.durum = sunucu.Durum(SORULUYOR)
         self.mesgul = False
         self.oyunda = False
+        self.oyuncu = None          # giriş yapan oyuncu; yalnızca bellekte, launcher kapanınca biter
+        self.bildirim = None        # HAZIR ekranında durum metninin yerine geçen tek seferlik not
+        self.son_bilinen = None     # en son kesin sunucu durumu (soruluyor hariç)
         self.gosterildi = False
         self.kendiliginden_acildi = False
         self.bekleyenler = []
@@ -179,9 +182,11 @@ class SambaLauncher(QWidget):
         self.adres_parcalari = (self.adres_girdi, self.kaydet_dugme, self.varsayilan_dugme, self.adres_hatasi)
         self.adres_kutusu(False)
 
-        # giriş paneli (sağ)
-        form = Panel(self)
-        form.setGeometry(600, 96, 384, 512)
+        # giriş paneli (sağ): giriş formu ve girişten sonraki HAZIR görünümü aynı panelde
+        panel = Panel(self)
+        panel.setGeometry(600, 96, 384, 512)
+        form = self.form_alani = QWidget(panel)
+        form.setGeometry(0, 0, 384, 512)
         self._etiket(form, "Giriş yap", 24, 16, 336, 44, 40, tema.ALTIN, tema.BASLIK)
         ad_etiket = self._etiket(form, "Kullanıcı adı", 24, 66, 336, 20, kalin=True)
         self.ad_girdi = QLineEdit(form)
@@ -198,34 +203,79 @@ class SambaLauncher(QWidget):
         sifre_etiket.setBuddy(self.sifre_girdi)
         for g in (self.ad_girdi, self.sifre_girdi):
             g.textEdited.connect(lambda _=None, g=g: self._hatali(g, False))
-        self.oyna_dugme = BlokDugme("OYUNA GİR", form, "ana", 30)
-        self.oyna_dugme.setGeometry(24, 232, 336, 56)
-        self.oyna_dugme.clicked.connect(self.oyuna_gir)
-        self.ad_girdi.returnPressed.connect(self.oyna_dugme.click)
-        self.sifre_girdi.returnPressed.connect(self.oyna_dugme.click)
-        self.mesaj = self._etiket(form, "", 24, 298, 336, 58, kaydir=True)
-        self.ilerleme = QProgressBar(form)
-        self.ilerleme.setGeometry(24, 360, 336, 16)
-        self.ilerleme.setTextVisible(False)
-        self.ilerleme.hide()
+        self.giris_dugme = BlokDugme("GİRİŞ YAP", form, "ana", 30)
+        self.giris_dugme.setGeometry(24, 232, 336, 56)
+        self.giris_dugme.clicked.connect(self.giris_yap)
+        self.ad_girdi.returnPressed.connect(self.giris_dugme.click)
+        self.sifre_girdi.returnPressed.connect(self.giris_dugme.click)
         self.kayit_dugme = BlokDugme("Hesap oluştur (web sitesi)", form, "ikincil", 22)
         self.kayit_dugme.setGeometry(24, 388, 336, 44)
         self.kayit_dugme.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(KAYIT_SITESI)))
         self._etiket(form, "Bu, web sitesi hesabının şifresidir. Oyun içindeki /login şifresi ayrıdır "
                            "ve değişmez.", 24, 444, 336, 48, 13, tema.SOLUK, kaydir=True)
 
-        sira = (self.ad_girdi, self.sifre_girdi, self.oyna_dugme, self.kayit_dugme, self.degistir_dugme,
-                self.adres_girdi, self.kaydet_dugme, self.varsayilan_dugme, self.ses_dugme,
-                self.kucult_dugme, self.kapat_dugme)
+        hazir = self.hazir_alani = QWidget(panel)
+        hazir.setGeometry(0, 0, 384, 512)
+        Tac(hazir).setGeometry(24, 24, 336, 144)
+        self._ortala(self._etiket(hazir, "Hoş geldin", 24, 176, 336, 24, 24, tema.SOLUK, tema.BASLIK))
+        self.oyuncu_etiketi = self._etiket(hazir, "", 24, 200, 336, 56, 48, tema.ALTIN, tema.BASLIK)
+        self._ortala(self.oyuncu_etiketi)
+        self.hazir_dugme = BlokDugme("HAZIR", hazir, "hazir", 48, ikon="tik")
+        self.hazir_dugme.setGeometry(24, 272, 336, 88)
+        self.hazir_dugme.clicked.connect(self.oyuna_gir)
+        self.hesap_dugme = BlokDugme("Hesap değiştir", hazir, "tas", 20)
+        self.hesap_dugme.setGeometry(96, 448, 192, 44)
+        self.hesap_dugme.clicked.connect(self.hesap_degistir)
+        hazir.hide()
+
+        # mesaj ve ilerleme çubuğu iki görünümde ortak; yerleri görünüme göre değişir
+        self.mesaj = self._etiket(panel, "", 24, 298, 336, 58, kaydir=True)
+        self.ilerleme = QProgressBar(panel)
+        self.ilerleme.setTextVisible(False)
+        self.ilerleme.hide()
+        self._yerlestir()
+
+        sira = (self.ad_girdi, self.sifre_girdi, self.giris_dugme, self.kayit_dugme, self.hazir_dugme,
+                self.hesap_dugme, self.degistir_dugme, self.adres_girdi, self.kaydet_dugme,
+                self.varsayilan_dugme, self.ses_dugme, self.kucult_dugme, self.kapat_dugme)
         for a, b in zip(sira, sira[1:]):
             QWidget.setTabOrder(a, b)
         self.ad_girdi.setFocus()
+
+    def _ortala(self, etiket):
+        etiket.setAlignment(Qt.AlignHCenter | (Qt.AlignTop if etiket.wordWrap() else Qt.AlignVCenter))
+
+    def _yerlestir(self):
+        """Giriş yapılmışsa HAZIR görünümü, değilse giriş formu."""
+        hazir = self.oyuncu is not None
+        self.form_alani.setVisible(not hazir)
+        self.hazir_alani.setVisible(hazir)
+        if hazir:
+            self.mesaj.setGeometry(24, 376, 336, 56)
+            self.ilerleme.setGeometry(24, 432, 336, 8)
+            self.mesaj.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+            # 16 harflik geniş adlar da sığsın
+            boyut = 48
+            while boyut > 24 and QFontMetrics(tema.yazi(tema.BASLIK, boyut)).horizontalAdvance(self.oyuncu) > 328:
+                boyut -= 4
+            self.oyuncu_etiketi.setStyleSheet(
+                f'color: {tema.ALTIN}; font-family: "{tema.BASLIK}"; font-size: {boyut}px;')
+            self.oyuncu_etiketi.setText(self.oyuncu)
+        else:
+            self.mesaj.setGeometry(24, 298, 336, 58)
+            self.ilerleme.setGeometry(24, 360, 336, 16)
+            self.mesaj.setAlignment(Qt.AlignLeft | Qt.AlignTop)
 
     # ---------- küçük yardımcılar ----------
     def _hatali(self, girdi, durum):
         girdi.setProperty("hatali", durum)
         girdi.style().unpolish(girdi)
         girdi.style().polish(girdi)
+
+    def bildir(self, metin, tur="uyari"):
+        """HAZIR ekranında da sunucu durumu metninin yerine geçen not."""
+        self.bildirim = (metin, tur)
+        self.mesaj_yaz(metin, tur)
 
     def mesaj_yaz(self, metin, tur="bilgi"):
         renk = {"bilgi": tema.SOLUK, "hata": tema.HATA, "uyari": tema.ALTIN}[tur]
@@ -259,6 +309,10 @@ class SambaLauncher(QWidget):
 
     def sorgu_bitti(self, durum):
         onceki, self.durum = self.durum.durum, durum
+        if durum.durum != SORULUYOR:
+            if self.son_bilinen not in (None, durum.durum):
+                self.bildirim = None        # durum değişti, eski not geçersiz
+            self.son_bilinen = durum.durum
         if durum.durum == KAPALI and onceki != KAPALI:
             if not self.adres_girdi.isVisibleTo(self):
                 self.kendiliginden_acildi = True
@@ -289,18 +343,30 @@ class SambaLauncher(QWidget):
         self._dugme_durumu()
 
     def _dugme_durumu(self):
-        if self.mesgul:
-            metin, acik = "BEKLE…", False
-        else:
-            metin, acik = {KAPALI: ("SUNUCU KAPALI", False), YOK: ("İNTERNET YOK", False)}.get(
-                self.durum.durum, ("OYUNA GİR", True))
-        self.oyna_dugme.setText(metin)
-        self.oyna_dugme.setEnabled(acik)
-        self.oyna_dugme.update()
+        # giriş sunucu durumuna bağlı değildir; HAZIR düğmesi sunucu kapalıyken de yeşil kalır
+        self.giris_dugme.setText("BEKLE…" if self.mesgul else "GİRİŞ YAP")
+        self.hazir_dugme.setText("BEKLE…" if self.mesgul else "HAZIR")
+        self.hazir_dugme.ikon = None if self.mesgul else "tik"
+        for d in (self.giris_dugme, self.hazir_dugme):
+            d.setEnabled(not self.mesgul)
+            d.update()
         for w in (self.ad_girdi, self.sifre_girdi):
             w.setReadOnly(self.mesgul)
-        for w in (self.degistir_dugme, self.adres_girdi, self.kaydet_dugme, self.varsayilan_dugme):
+        for w in (self.hesap_dugme, self.degistir_dugme, self.adres_girdi, self.kaydet_dugme,
+                  self.varsayilan_dugme):
             w.setEnabled(not self.mesgul)
+        self._hazir_metni()
+
+    def _hazir_metni(self):
+        """HAZIR ekranında düğmenin altı: tek seferlik not, yoksa sunucu durumuna göre açıklama."""
+        if self.oyuncu is None or self.mesgul:
+            return
+        self.mesaj_yaz(*(self.bildirim or {
+            SORULUYOR: ("Sunucu soruluyor…", "bilgi"),
+            ACIK: ("Sunucu açık. Oyuna girmek için bas.", "bilgi"),
+            KAPALI: ("Sunucu kapalı. Açılınca ya da soldan başka adres yazınca girebilirsin.", "uyari"),
+            YOK: ("İnternet bağlantısı yok. Bağlantı gelince HAZIR düğmesiyle girebilirsin.", "uyari"),
+        }[self.durum.durum]))
 
     def adres_kutusu(self, ac, odakla=True):
         h = 204 if ac else 96
@@ -338,8 +404,9 @@ class SambaLauncher(QWidget):
         kaydedildi = ayar.yaz({"sunucu": kayit})
         self.adres = metin
         self.adres_kutusu(False)
+        self.bildirim = self.son_bilinen = None
         if not kaydedildi:
-            self.mesaj_yaz("Adres kaydedilemedi; yalnızca bu açılışta geçerli.", "uyari")
+            self.bildir("Adres kaydedilemedi; yalnızca bu açılışta geçerli.")
         self.durum = sunucu.Durum(SORULUYOR)
         self.durum_goster()
         self.sorgula()
@@ -351,8 +418,9 @@ class SambaLauncher(QWidget):
             self.ilerleme.hide()
         self._dugme_durumu()
 
-    def oyuna_gir(self):
-        if self.mesgul:
+    def giris_yap(self):
+        """Hesabı doğrular; sunucu durumuna bakmaz."""
+        if self.mesgul or self.oyuncu is not None:
             return
         ad = self.ad_girdi.text().strip()
         for girdi in (self.ad_girdi, self.sifre_girdi):
@@ -362,29 +430,14 @@ class SambaLauncher(QWidget):
             self._hatali(self.ad_girdi, True)
             self.ad_girdi.setFocus()
             return
-        if not self.sifre_girdi.text():
+        sifre = self.sifre_girdi.text()
+        if not sifre:
             self.mesaj_yaz("Şifreni yaz.", "hata")
             self._hatali(self.sifre_girdi, True)
             self.sifre_girdi.setFocus()
             return
         self._mesgul_yap(True)
-        self.mesaj_yaz("Sunucu soruluyor…")
-        self.sorgula(lambda d: self._giris_yap(ad, d))
-
-    def _sunucu_engeli(self, d):
-        """Sunucu açık değilse mesaj yazıp True döner."""
-        if d.durum == ACIK:
-            return False
-        self._mesgul_yap(False)
-        self.mesaj_yaz("İnternet bağlantısı yok. Bağlantını kontrol edip tekrar dene." if d.durum == YOK
-                       else "Sunucu kapalı, oyun başlatılmadı. Açılınca tekrar dene ya da adresi değiştir.", "hata")
-        return True
-
-    def _giris_yap(self, ad, d):
-        if self._sunucu_engeli(d):
-            return
         self.mesaj_yaz("Hesap kontrol ediliyor…")
-        sifre = self.sifre_girdi.text()
         self.kopru.arka_planda(lambda: hesap.giris(ad, sifre), self._giris_bitti)
 
     def _giris_bitti(self, oyuncu, hata):
@@ -398,9 +451,40 @@ class SambaLauncher(QWidget):
             self._hatali(self.sifre_girdi, True)
             self.sifre_girdi.setFocus()
             return
-        self.ad_girdi.setText(oyuncu)
+        self.oyuncu, self.bildirim = oyuncu, None
+        self._yerlestir()
+        self._mesgul_yap(False)
+        self.hazir_dugme.setFocus()
+
+    def hesap_degistir(self):
+        if self.mesgul:
+            return
+        self.oyuncu = self.bildirim = None
+        self._yerlestir()
+        self.ad_girdi.clear()
+        self.sifre_girdi.clear()
+        for girdi in (self.ad_girdi, self.sifre_girdi):
+            self._hatali(girdi, False)
+        self.mesaj_yaz("")
+        self.ad_girdi.setFocus()
+
+    def oyuna_gir(self):
+        """HAZIR: sunucuyu yeniden sorar; açıksa oyunu hazırlayıp başlatır."""
+        if self.mesgul or self.oyuncu is None:
+            return
+        self.bildirim = None
+        self._mesgul_yap(True)
+        self.mesaj_yaz("Sunucu soruluyor…")
+        self.sorgula(self._hazirla)
+
+    def _hazirla(self, d):
+        if d.durum != ACIK:
+            self._mesgul_yap(False)         # sunucu durumuna göre açıklama yazılır
+            return
+        self.mesaj_yaz("Oyun dosyaları hazırlanıyor…")
         self.ilerleme.setRange(0, 0)
         self.ilerleme.show()
+        oyuncu = self.oyuncu
         adres, port = sunucu.adres_coz(self.adres)
         gonder = self.kopru.gonder
         self.kopru.arka_planda(
@@ -409,20 +493,23 @@ class SambaLauncher(QWidget):
                 lambda t: gonder(self.mesaj_yaz, t),
                 lambda v: gonder(self.ilerleme.setValue, v),
                 lambda v: gonder(self.ilerleme.setRange, 0, v)),
-            self._hazir)
+            self._hazirlandi)
 
-    def _hazir(self, komut, hata):
+    def _hazirlandi(self, komut, hata):
         if hata:
+            self.bildirim = ("Oyun dosyaları hazırlanamadı. İnternet bağlantını kontrol edip tekrar dene. "
+                             f"({type(hata).__name__}: {str(hata)[:60]})", "hata")
             self._mesgul_yap(False)
-            self.mesaj_yaz("Oyun dosyaları hazırlanamadı. İnternet bağlantını kontrol edip tekrar dene. "
-                           f"({type(hata).__name__}: {str(hata)[:60]})", "hata")
             return
         # indirme uzun sürebilir: başlatmadan hemen önce yeniden sor
         self.mesaj_yaz("Sunucu soruluyor…")
         self.sorgula(lambda d: self._baslat(komut, d))
 
     def _baslat(self, komut, d):
-        if self._sunucu_engeli(d):
+        if d.durum != ACIK:
+            self.bildirim = ("Oyun dosyaları hazır ama sunucuya şu an ulaşılamıyor, oyun başlatılmadı. "
+                             "Açılınca HAZIR düğmesine bas.", "uyari")
+            self._mesgul_yap(False)
             return
         log = os.path.join(ayar.OYUN_KLASORU, "logs", "latest.log")
         try:
@@ -430,8 +517,8 @@ class SambaLauncher(QWidget):
                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL)
         except OSError as e:
+            self.bildirim = (f"Oyun başlatılamadı: {e.strerror}. Java dosyaları eksik olabilir, tekrar dene.", "hata")
             self._mesgul_yap(False)
-            self.mesaj_yaz(f"Oyun başlatılamadı: {e.strerror}. Java dosyaları eksik olabilir, tekrar dene.", "hata")
             return
         self.oyunda = True
         self.bekci = oyun.Bekci(surec, log, d.uclar)
@@ -454,13 +541,11 @@ class SambaLauncher(QWidget):
             oyun.TEK: "Tek kişilik dünya açıldığı için oyun kapatıldı. Yalnızca SambaSMP sunucusu oynanır.",
             oyun.COKTU: f"Oyun beklenmedik şekilde kapandı ({ayrinti}). Ayrıntı: .sambasmp/logs/latest.log",
         }[neden]
-        self._mesgul_yap(False)
-        for girdi in (self.ad_girdi, self.sifre_girdi):
-            self._hatali(girdi, False)
+        self.bildirim, self.son_bilinen = (metin, "uyari"), None
         self.showNormal()
         self.activateWindow()
-        self.mesaj_yaz(metin, "uyari")
-        (self.sifre_girdi if self.ad_girdi.text() else self.ad_girdi).setFocus()
+        self._mesgul_yap(False)
+        self.hazir_dugme.setFocus()
         self.durum = sunucu.Durum(SORULUYOR)
         self.durum_goster()
         self.sorgula()

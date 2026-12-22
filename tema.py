@@ -4,7 +4,7 @@ import os
 import random
 
 from PyQt5.QtCore import QElapsedTimer, QRect, QRectF, Qt, QTimer
-from PyQt5.QtGui import QColor, QFont, QFontDatabase, QImage, QPainter, QPixmap
+from PyQt5.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import QAbstractButton, QWidget
 
 # ---------- renkler (tek yer) ----------
@@ -17,6 +17,11 @@ ALTIN = "#F4B740"
 YOSUN = "#47682C"
 HATA = "#FFB4A4"
 CIMEN_ACIK = "#8FBF4A"
+# HAZIR düğmesi: yeşil yüz, koyu yuvada açık yeşil tik
+HAZIR_YUZ, HAZIR_UZERI = "#3F7D22", "#498F29"
+HAZIR_ACIK, HAZIR_KOYU = "#7FC24C", "#1F3F10"
+HAZIR_YUVA, TIK = "#17300C", "#A6E85A"
+ALTIN_ACIK, ALTIN_KOYU = "#FFE08A", "#B97F1E"
 
 # 8 px ızgara; bütün yerleşim mantıksal piksel
 HUCRE = 8
@@ -208,6 +213,7 @@ class BlokDugme(QAbstractButton):
         "ikincil": (YOSUN, "#557D35", "#7FA85A", "#24381A", YAZI),
         "tas": ("#4A3328", "#5C4134", "#7A5A49", "#1C100B", YAZI),
         "tehlike": ("#4A3328", "#9B2C20", "#7A5A49", "#1C100B", YAZI),
+        "hazir": (HAZIR_YUZ, HAZIR_UZERI, HAZIR_ACIK, HAZIR_KOYU, "#FFFFF2"),
     }
 
     def __init__(self, metin, parent, tur="ana", boyut=22, ikon=None):
@@ -242,12 +248,34 @@ class BlokDugme(QAbstractButton):
             # dış hat altın, koyu zeminde de turuncu düğmede de seçilir
             kabartma(p, r, QColor(YAZI), QColor(YAZI))
         kay = 2 if basili else 0
+        if self.ikon == "tik":
+            self._tik_ciz(p, r, kay, QColor(renk))
+            return
         if self.ikon:
             self._ikon_ciz(p, r.center().x() - 7 + kay, r.center().y() - 7 + kay, QColor(renk))
             return
         p.setPen(QColor(renk))
         p.setFont(yazi(BASLIK, self.boyut))
         p.drawText(r.translated(kay, kay - 1), Qt.AlignCenter, self.text())
+
+    def _tik_ciz(self, p, r, kay, renk):
+        """Koyu yuvada pikselli yeşil tik, yanında yazı; ikisi birlikte ortalanır."""
+        yazi_tipi = yazi(BASLIK, self.boyut)
+        genislik = QFontMetrics(yazi_tipi).horizontalAdvance(self.text())
+        yuva, bosluk = 48, 16
+        x = r.center().x() - (yuva + bosluk + genislik) // 2 + kay
+        y = r.center().y() - yuva // 2 + kay + 1
+        p.fillRect(x + 4, y, yuva - 8, yuva, QColor(HAZIR_YUVA))
+        p.fillRect(x, y + 4, yuva, yuva - 8, QColor(HAZIR_YUVA))
+        # tik: 4 px karelerden, 9 sütun; her sütunda (üst satır, yükseklik)
+        for sutun, (ust, boy) in enumerate(((3, 2), (4, 2), (5, 2), (4, 3), (3, 2), (2, 2), (1, 2), (0, 2), (0, 1))):
+            p.fillRect(x + 6 + sutun * 4, y + 10 + ust * 4, 4, boy * 4, QColor(TIK))
+        p.setFont(yazi_tipi)
+        kutu = QRect(x + yuva + bosluk, r.y() + kay - 1, genislik + 8, r.height())
+        p.setPen(QColor(HAZIR_KOYU))
+        p.drawText(kutu.translated(2, 2), Qt.AlignVCenter | Qt.AlignLeft, self.text())
+        p.setPen(renk)
+        p.drawText(kutu, Qt.AlignVCenter | Qt.AlignLeft, self.text())
 
     def _ikon_ciz(self, p, x, y, renk):
         if self.ikon == "kucult":
@@ -256,6 +284,40 @@ class BlokDugme(QAbstractButton):
             for i in range(4):
                 p.fillRect(x + i * 4, y + i * 4, 4, 4, renk)
                 p.fillRect(x + 12 - i * 4, y + i * 4, 4, 4, renk)
+
+
+# ---------- ödül tacı ----------
+class Tac(QWidget):
+    """Girişten sonra görünen durağan pikselli altın taç ve birkaç yıldız."""
+    DESEN = (   # o: kontur, a: açık altın, g: altın, k: koyu altın, t: turkuaz taş, v: turuncu taş
+        "......oo......",
+        ".....oaao.....",
+        "oo....ogo...oo",
+        "oao..oaggo.oao",
+        "oaaooaggggooko",
+        "oaggaggggggkko",
+        "oaggggggggggko",
+        "oagvggttgggvko",
+        "oaggggttgggkko",
+        "okkkkkkkkkkkko",
+        "oooooooooooooo",
+    )
+    RENK = {"o": GECE, "a": ALTIN_ACIK, "g": ALTIN, "k": ALTIN_KOYU, "t": "#7FD4D0", "v": VURGU}
+    YILDIZLAR = ((-104, 28, ALTIN), (-84, 84, ALTIN_KOYU), (100, 16, ALTIN_ACIK), (84, 72, ALTIN))
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        hucre = 8
+        x0 = (self.width() - len(self.DESEN[0]) * hucre) // 2
+        y0 = (self.height() - len(self.DESEN) * hucre) // 2
+        for y, satir in enumerate(self.DESEN):
+            for x, c in enumerate(satir):
+                if c in self.RENK:
+                    p.fillRect(x0 + x * hucre, y0 + y * hucre, hucre, hucre, QColor(self.RENK[c]))
+        for dx, dy, renk in self.YILDIZLAR:          # artı biçiminde 4 px pikseller
+            x, y = self.width() // 2 + dx - 2, y0 + dy
+            p.fillRect(x - 4, y, 12, 4, QColor(renk))
+            p.fillRect(x, y - 4, 4, 12, QColor(renk))
 
 
 # ---------- canlı logo ----------
