@@ -16,6 +16,7 @@
   <img src="https://img.shields.io/badge/PyQt5-desktop-41CD52?style=for-the-badge&logo=qt&logoColor=white" alt="PyQt5">
   <img src="https://img.shields.io/badge/Minecraft-1.21.11-blue?style=for-the-badge" alt="Minecraft 1.21.11">
   <img src="https://img.shields.io/badge/platform-Windows-purple?style=for-the-badge" alt="Platform: Windows">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=for-the-badge" alt="MIT License"></a>
 </p>
 
 <p align="center">
@@ -77,4 +78,4 @@ Made by Efe. AI tools were used while preparing the project and its documentatio
 
 ## License
 
-No license has been chosen yet. The code is public to read, but all rights are reserved.
+Released under the [MIT License](LICENSE).
