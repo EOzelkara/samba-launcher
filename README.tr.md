@@ -20,19 +20,20 @@
 </p>
 
 <p align="center">
-  <img src="docs/launcher.png" alt="Samba Launcher main window" width="800">
+  <img src="docs/launcher.png" alt="Samba Launcher ana penceresi" width="800">
 </p>
 
-Samba Launcher doğru Minecraft sürümünü indirir, başlatır ve oyuncuyu doğrudan SambaSMP sunucusuna götürür. Penceresi PyQt5 ile yapıldı.
+Samba Launcher web sitesi hesabınla giriş yapar, doğru Minecraft sürümünü kurar ve seni doğrudan sunucuya götürür. Penceresi PyQt5 ile yapıldı ve havada duran bir Minecraft adasından kesilmiş bloğa benzer.
 
 ## Özellikler
 
-- **Tek tıkla başlatma:** Minecraft 1.21.11 sürümünü kurar ve sunucuya bağlanır.
+- **Sunucu durumu:** açık (oyuncu sayısıyla), kapalı ya da internet yok olarak gösterilir. Sunucu kapalıyken oyun başlatılmaz.
+- **Sunucu adresi kutusu:** adres değişirse `ad` ya da `ad:port` yaz; tek düğmeyle varsayılana dönülür.
+- **Web sitesi hesabı:** oyuncu adı hesaptan gelir. Şifre yalnızca hesap sunucusuna gönderilir ve hiçbir yere kaydedilmez.
+- **Bağlantı bekçisi:** bağlantı koparsa, tek kişilik dünya açılırsa ya da 150 saniye içinde sunucuya girilmezse oyunu kapatır, geri gelip nedenini söyler.
+- **Ada bloğu penceresi:** girintili çıkıntılı saydam kenarlar, bloklardan kendini kuran logo, arka plan videosu ve özgün döngü müziği.
 - **Ayrı oyun klasörü:** `.sambasmp` klasörünü kullanır, normal Minecraft'ına dokunmaz.
-- **Bağlantı bekçisi:** sunucu bağlantısı koparsa, tek kişilik dünya açılırsa veya 150 saniye içinde sunucuya girilmezse oyunu kapatır.
-- **Özel yükleme ekranı:** logoyu orijinalde değil, oyun sürümünün kopyasında değiştirir.
-- **Video arka plan:** isteğe bağlı videoyu sesiyle oynatır.
-- **Tek dosyalık derleme:** `build.bat`, PyInstaller ile `.exe` oluşturur.
+- **Tek dosyalık derleme:** `build.bat`, PyInstaller ile tek bir `.exe` oluşturur.
 
 ## Kurulum
 
@@ -46,35 +47,50 @@ python -m pip install -r requirements.txt
 
 ## Kullanım
 
-Başlatıcıyı çalıştır, oyuncu adını yaz ve giriş düğmesine bas.
+Başlatıcıyı çalıştır, web sitesi hesabının kullanıcı adını ve şifresini yaz, başlatma düğmesine bas.
 
 ```bash
 python samba_launcher.py
 ```
 
-Video arka plan için kendi `backroundvideo.mp4` dosyanı betiğin yanına koy. Sunucu adresi `samba_launcher.py` dosyasının başındaki `SERVER_IP` ile ayarlanır.
+`.exe` üretmek için `build.bat` çalıştır. Arka plan videosu eklemek için yolunu ver; video sessiz olarak yeniden kodlanır, özgün dosya değişmez. Videonun alt kısmı gösterilmez.
+
+```bash
+build.bat "C:\path\to\backroundvideo.mp4"
+```
 
 ## Proje yapısı
 
 ```text
 samba_launcher.py
+sunucu.py
+hesap.py
+oyun.py
+ayar.py
+tema.py
+video.py
+video_hazirla.py
+SambaLauncher.spec
 build.bat
 requirements.txt
 samba.png
+muzik.wav
+yazi/
 docs/
 ```
 
 ## Bilinen sınırlar
 
-- **Şifre alanı henüz kullanılmıyor:** kontrol edilmez, saklanmaz ve gönderilmez. Gerçek şifreni yazma.
+- Hesap kontrolü yalnızca launcher'da yapılır. Sunucuyu korumaz; oyun içindeki `/login` şifresi ayrıdır.
 - Microsoft girişi ve sahiplik kontrolü yok. Oyun çevrimdışı adla başlar, bu yüzden yalnızca çevrimdışı moddaki sunucularda çalışır.
-- Ban kontrolü yerel bir dosyayı okur, güvenlik önlemi değildir.
-- Oyuna her zaman 4 GB bellek ayrılır.
-- Arayüz Türkçedir.
+- Bağlantı bekçisi oyuncunun bilgisayarında çalışır, güvenlik önlemi değildir.
+- Adres kutusuna IPv6 adresi yazılamaz.
+- `.exe` kod imzalı değildir, Windows SmartScreen uyarı gösterebilir.
+- Yalnızca Windows. Arayüz Türkçedir.
 
 ## Katkılar ve kaynaklar
 
-Efe tarafından yapıldı. Projenin ve belgelerin hazırlanmasında yapay zekâ araçlarından yararlanıldı. Mojang veya Microsoft ile bağlantılı değildir.
+Efe tarafından yapıldı. Kod, tasarım, müzik ve belgelerde yapay zekâ araçlarından yararlanıldı. Müzik bu launcher için kodla bestelendi. Yazı tipleri: [Jersey 15](yazi/OFL-Jersey15.txt) ve [Hanken Grotesk](yazi/OFL-HankenGrotesk.txt) (SIL OFL). Blok dokuları kodla çizilir, Mojang dokusu kopyalanmaz. Mojang veya Microsoft ile bağlantılı değildir.
 
 ## Lisans
 

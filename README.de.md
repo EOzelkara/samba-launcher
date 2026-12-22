@@ -20,18 +20,19 @@
 </p>
 
 <p align="center">
-  <img src="docs/launcher.png" alt="Samba Launcher main window" width="800">
+  <img src="docs/launcher.png" alt="Hauptfenster von Samba Launcher" width="800">
 </p>
 
-Samba Launcher lädt die passende Minecraft-Version, startet sie und bringt Spieler direkt auf den SambaSMP-Server. Das Fenster ist mit PyQt5 gebaut.
+Samba Launcher meldet dich mit deinem Konto der SambaSMP-Website an, installiert die passende Minecraft-Version und bringt dich direkt auf den Server. Das Fenster ist mit PyQt5 gebaut und sieht aus wie ein Block aus einer schwebenden Minecraft-Insel.
 
 ## Funktionen
 
-- **Start mit einem Klick:** installiert Minecraft 1.21.11 und verbindet mit dem Server.
+- **Serverstatus:** zeigt offen (mit Spielerzahl), geschlossen oder kein Internet. Solange der Server geschlossen ist, startet das Spiel nicht.
+- **Feld für die Serveradresse:** bei geänderter Adresse `name` oder `name:port` eingeben; ein Knopf stellt den Standard wieder her.
+- **Website-Konto:** der Spielername kommt aus dem Konto. Das Passwort geht nur an den Kontoserver und wird nie gespeichert.
+- **Verbindungswächter:** schließt das Spiel, wenn die Verbindung abbricht, eine Einzelspielerwelt startet oder nach 150 Sekunden niemand beigetreten ist, kehrt zurück und nennt den Grund.
+- **Inselblock-Fenster:** gezackte durchsichtige Ränder, ein Logo, das sich aus Blöcken zusammensetzt, Videohintergrund und eigene Musik in Schleife.
 - **Eigener Spielordner:** verwendet `.sambasmp`, das normale Minecraft bleibt unberührt.
-- **Verbindungswächter:** schließt das Spiel, wenn die Verbindung abbricht, eine Einzelspielerwelt startet oder nach 150 Sekunden niemand beigetreten ist.
-- **Eigener Ladebildschirm:** ändert das Logo in einer Kopie der Spielversion, nicht im Original.
-- **Videohintergrund:** spielt ein optionales Video mit Ton.
 - **Einzeldatei:** `build.bat` erstellt mit PyInstaller eine `.exe`.
 
 ## Installation
@@ -46,35 +47,50 @@ python -m pip install -r requirements.txt
 
 ## Verwendung
 
-Launcher starten, Spielernamen eingeben und die Startschaltfläche drücken.
+Launcher starten, Benutzernamen und Passwort des Website-Kontos eingeben und die Startschaltfläche drücken.
 
 ```bash
 python samba_launcher.py
 ```
 
-Für einen Videohintergrund eine eigene `backroundvideo.mp4` neben das Skript legen. Die Serveradresse steht als `SERVER_IP` am Anfang von `samba_launcher.py`.
+Zum Erstellen der `.exe` `build.bat` ausführen. Für ein Hintergrundvideo dessen Pfad angeben; es wird ohne Ton neu kodiert, das Original bleibt unverändert. Der untere Teil des Videos wird nicht angezeigt.
+
+```bash
+build.bat "C:\path\to\backroundvideo.mp4"
+```
 
 ## Projektstruktur
 
 ```text
 samba_launcher.py
+sunucu.py
+hesap.py
+oyun.py
+ayar.py
+tema.py
+video.py
+video_hazirla.py
+SambaLauncher.spec
 build.bat
 requirements.txt
 samba.png
+muzik.wav
+yazi/
 docs/
 ```
 
 ## Bekannte Einschränkungen
 
-- **Das Passwortfeld wird noch nicht verwendet:** Es wird weder geprüft noch gespeichert noch gesendet. Kein echtes Passwort eingeben.
+- Die Kontoprüfung findet nur im Launcher statt. Sie schützt den Server nicht; das `/login`-Passwort im Spiel ist getrennt.
 - Es gibt keine Microsoft-Anmeldung und keine Besitzprüfung. Das Spiel startet mit einem Offline-Namen und funktioniert nur auf Servern im Offline-Modus.
-- Die Bannprüfung liest eine lokale Datei und ist keine Sicherheitsmaßnahme.
-- Das Spiel erhält immer 4 GB Arbeitsspeicher.
-- Die Oberfläche ist auf Türkisch.
+- Der Verbindungswächter läuft auf dem Rechner des Spielers und ist keine Sicherheitsmaßnahme.
+- IPv6-Adressen können nicht in das Adressfeld eingegeben werden.
+- Die `.exe` ist nicht signiert, daher kann Windows SmartScreen warnen.
+- Nur Windows. Die Oberfläche ist auf Türkisch.
 
 ## Mitwirkung und Quellen
 
-Erstellt von Efe. Bei der Vorbereitung des Projekts und der Dokumentation wurden KI-Werkzeuge verwendet. Nicht mit Mojang oder Microsoft verbunden.
+Erstellt von Efe. Für Code, Gestaltung, Musik und Dokumentation wurden KI-Werkzeuge verwendet. Die Musik wurde für diesen Launcher in Code komponiert. Schriften: [Jersey 15](yazi/OFL-Jersey15.txt) und [Hanken Grotesk](yazi/OFL-HankenGrotesk.txt) (SIL OFL). Die Blocktexturen werden im Code gezeichnet; es werden keine Mojang-Texturen kopiert. Nicht mit Mojang oder Microsoft verbunden.
 
 ## Lizenz
 

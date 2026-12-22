@@ -23,16 +23,17 @@
   <img src="docs/launcher.png" alt="Samba Launcher main window" width="800">
 </p>
 
-Samba Launcher downloads the right Minecraft version, starts it and takes the player straight to the SambaSMP server. The window is built with PyQt5.
+Samba Launcher signs you in with your SambaSMP website account, installs the right Minecraft version and takes you straight to the server. The window is built with PyQt5 and looks like a block cut out of a floating Minecraft island.
 
 ## Features
 
-- **One-click start:** installs Minecraft 1.21.11 and joins the server.
+- **Server status:** shows open (with player count), closed or no internet. It does not start the game while the server is closed.
+- **Server address box:** type `name` or `name:port` when the address changes; one button restores the default.
+- **Website account:** the player name comes from the account. The password is sent only to the account server and is never saved.
+- **Connection guard:** closes the game when the connection drops, when a single-player world starts or when nobody joins within 150 seconds, then comes back and says why.
+- **Island-block window:** jagged see-through edges, a logo that builds itself from blocks, background video and original looping music.
 - **Separate game folder:** uses `.sambasmp`, so your normal Minecraft stays untouched.
-- **Connection guard:** closes the game when the server connection drops, when a single-player world starts or when nobody joins within 150 seconds.
-- **Custom loading screen:** changes the logo in a copy of the game version, not in the original.
-- **Video background:** plays an optional video with sound.
-- **Single-file build:** `build.bat` creates an `.exe` with PyInstaller.
+- **Single-file build:** `build.bat` creates one `.exe` with PyInstaller.
 
 ## Installation
 
@@ -46,35 +47,50 @@ python -m pip install -r requirements.txt
 
 ## Usage
 
-Run the launcher, type a player name and press the start button.
+Run the launcher, enter the user name and password of your website account and press the start button.
 
 ```bash
 python samba_launcher.py
 ```
 
-For a video background, put your own `backroundvideo.mp4` next to the script. The server address is set with `SERVER_IP` at the top of `samba_launcher.py`.
+To build the `.exe`, run `build.bat`. To include a background video, pass its path; it is re-encoded without sound and the original file is not changed. The bottom part of the video is not shown.
+
+```bash
+build.bat "C:\path\to\backroundvideo.mp4"
+```
 
 ## Project structure
 
 ```text
 samba_launcher.py
+sunucu.py
+hesap.py
+oyun.py
+ayar.py
+tema.py
+video.py
+video_hazirla.py
+SambaLauncher.spec
 build.bat
 requirements.txt
 samba.png
+muzik.wav
+yazi/
 docs/
 ```
 
 ## Known limitations
 
-- **The password field is not used yet:** it is not checked, stored or sent. Do not type a real password.
+- The account check happens only in the launcher. It does not protect the server; the in-game `/login` password is separate.
 - There is no Microsoft sign-in and no ownership check. The game starts with an offline name, so it only works on offline-mode servers.
-- The ban check reads a local file and is not a security measure.
-- The game always gets 4 GB of memory.
-- The interface is in Turkish.
+- The connection guard runs on the player's computer and is not a security measure.
+- IPv6 addresses cannot be typed into the address box.
+- The `.exe` is not code-signed, so Windows SmartScreen may warn about it.
+- Windows only. The interface is in Turkish.
 
 ## Credits
 
-Made by Efe. AI tools were used while preparing the project and its documentation. Not affiliated with Mojang or Microsoft.
+Made by Efe. AI tools were used for the code, the design, the music and the documentation. The music was composed in code for this launcher. Fonts: [Jersey 15](yazi/OFL-Jersey15.txt) and [Hanken Grotesk](yazi/OFL-HankenGrotesk.txt) (SIL OFL). Block textures are drawn in code; no Mojang textures are copied. Not affiliated with Mojang or Microsoft.
 
 ## License
 
