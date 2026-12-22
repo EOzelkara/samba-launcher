@@ -25,7 +25,7 @@ except ImportError:
 KAYIT_SITESI = "https://playsambasmp.netlify.app"
 YENILEME_MS = 30000
 MUZIK = "muzik.wav"
-IMZA_ALANI = (424, 632, 192, 32)    # alt şeritte, siluetin dolu kısmında
+IMZA_ALANI = (424, 640, 192, 32)    # alt şeritte, siluetin dolu kısmında
 
 
 def kaynak_yolu(ad):
