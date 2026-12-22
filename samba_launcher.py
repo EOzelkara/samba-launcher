@@ -15,7 +15,7 @@ import sunucu
 import tema
 import video
 from sunucu import ACIK, KAPALI, SORULUYOR, YOK
-from tema import BlokDugme, CanliLogo, Panel, Tabela, Tac
+from tema import BlokDugme, CanliLogo, Imza, Panel, Tabela, Tac
 
 try:
     import winsound
@@ -25,6 +25,7 @@ except ImportError:
 KAYIT_SITESI = "https://playsambasmp.netlify.app"
 YENILEME_MS = 30000
 MUZIK = "muzik.wav"
+IMZA_ALANI = (424, 632, 192, 32)    # alt şeritte, siluetin dolu kısmında
 
 
 def kaynak_yolu(ad):
@@ -181,6 +182,8 @@ class SambaLauncher(QWidget):
         self.adres_hatasi = self._etiket(self.tabela, "", 204, 144, 292, 44, 13, tema.HATA, kaydir=True)
         self.adres_parcalari = (self.adres_girdi, self.kaydet_dugme, self.varsayilan_dugme, self.adres_hatasi)
         self.adres_kutusu(False)
+
+        Imza("Developer", "EFXMC", self).setGeometry(*IMZA_ALANI)
 
         # giriş paneli (sağ): giriş formu ve girişten sonraki HAZIR görünümü aynı panelde
         panel = Panel(self)

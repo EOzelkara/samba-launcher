@@ -22,6 +22,8 @@ HAZIR_YUZ, HAZIR_UZERI = "#3F7D22", "#498F29"
 HAZIR_ACIK, HAZIR_KOYU = "#7FC24C", "#1F3F10"
 HAZIR_YUVA, TIK = "#17300C", "#A6E85A"
 ALTIN_ACIK, ALTIN_KOYU = "#FFE08A", "#B97F1E"
+# imza tabelası: taş
+TAS_YUZ, TAS_ACIK, TAS_KOYU = "#35302D", "#6E6A66", "#161210"
 
 # 8 px ızgara; bütün yerleşim mantıksal piksel
 HUCRE = 8
@@ -286,7 +288,7 @@ class BlokDugme(QAbstractButton):
                 p.fillRect(x + 12 - i * 4, y + i * 4, 4, 4, renk)
 
 
-# ---------- ödül tacı ----------
+# ---------- ödül tacı ve imza ----------
 class Tac(QWidget):
     """Girişten sonra görünen durağan pikselli altın taç ve birkaç yıldız."""
     DESEN = (   # o: kontur, a: açık altın, g: altın, k: koyu altın, t: turkuaz taş, v: turuncu taş
@@ -318,6 +320,31 @@ class Tac(QWidget):
             x, y = self.width() // 2 + dx - 2, y0 + dy
             p.fillRect(x - 4, y, 12, 4, QColor(renk))
             p.fillRect(x, y - 4, 4, 12, QColor(renk))
+
+
+class Imza(QWidget):
+    """Alt şeritteki küçük taş tabela: Developer | nick."""
+    def __init__(self, etiket, nick, parent):
+        super().__init__(parent)
+        self.etiket, self.nick = etiket, nick
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAccessibleName(f"{etiket} {nick}")
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        r = self.rect()
+        p.fillRect(r.adjusted(4, 0, -4, 0), QColor("#0B0503"))
+        p.fillRect(r.adjusted(0, 4, 0, -4), QColor("#0B0503"))
+        ic = r.adjusted(4, 4, -4, -4)
+        p.fillRect(ic, QColor(TAS_YUZ))
+        kabartma(p, ic, QColor(TAS_ACIK), QColor(TAS_KOYU))
+        yazi_alani = r.adjusted(16, -1, -16, -1)
+        p.setFont(yazi(BASLIK, 20))
+        p.setPen(QColor(SOLUK))
+        p.drawText(yazi_alani, Qt.AlignVCenter | Qt.AlignLeft, self.etiket)
+        p.setFont(yazi(BASLIK, 26))
+        p.setPen(QColor(ALTIN))
+        p.drawText(yazi_alani, Qt.AlignVCenter | Qt.AlignRight, self.nick)
 
 
 # ---------- canlı logo ----------
