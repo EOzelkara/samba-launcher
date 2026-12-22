@@ -3,4 +3,5 @@ minecraft-launcher-lib
 psutil
 opencv-python
 numpy
+# yalnizca derlemede: video kucultme
 imageio-ffmpeg

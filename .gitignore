@@ -10,3 +10,5 @@ banlist.txt
 backroundvideo.*
 backgroundvideo.*
 *.exe
+paket/
+!SambaLauncher.spec
