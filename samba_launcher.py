@@ -1,980 +1,561 @@
-import sys
+"""Samba Launcher: SambaSMP sunucusu için Minecraft başlatıcısı."""
 import os
 import subprocess
-import time
-import shutil
-import json
-import hashlib
-import zipfile
-import tempfile
+import sys
 import threading
-import minecraft_launcher_lib
-from PyQt5.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
-                             QPushButton, QLineEdit, QLabel, QProgressBar, QFrame,
-                             QSpacerItem, QSizePolicy, QGraphicsDropShadowEffect)
-from PyQt5.QtCore import (QThread, pyqtSignal, Qt, QPoint, QUrl, QVariantAnimation,
-                          QBuffer, QIODevice, QRectF)
-from PyQt5.QtGui import QPixmap, QFont, QPainter, QColor, QDesktopServices, QImage
-# Video için OpenCV kullanılır (Qt'nin kendi video oynatıcısı Windows'ta codec
-# yüzünden sorun çıkarıyordu). Kurulu değilse launcher yine açılır, arka plan resim olur.
-try:
-    import cv2
-    import numpy as np
-except ImportError:
-    cv2 = None
-    np = None
 
-# Videonun sesi için (OpenCV sadece görüntüyü okur, ses ayrı çalınır)
-try:
-    from PyQt5.QtMultimedia import QSoundEffect
-except ImportError:
-    QSoundEffect = None
+from PyQt5.QtCore import QObject, QPoint, QTimer, Qt, QUrl, pyqtSignal
+from PyQt5.QtGui import QDesktopServices, QFontMetrics, QGuiApplication, QIcon, QPainter, QColor
+from PyQt5.QtWidgets import QApplication, QLabel, QLineEdit, QProgressBar, QWidget
 
-# Windows'un kendi ses çalıcısı (ek kurulum gerektirmez, en sorunsuz yöntem)
+import ayar
+import hesap
+import oyun
+import sunucu
+import tema
+import video
+from sunucu import ACIK, KAPALI, SORULUYOR, YOK
+from tema import BlokDugme, CanliLogo, Panel, Tabela
+
 try:
     import winsound
 except ImportError:
     winsound = None
 
-# psutil varsa daha hızlı çalışır (pip install psutil), yoksa netstat kullanılır
-try:
-    import psutil
-except ImportError:
-    psutil = None
-
-SERVER_IP = "sambasmp.mcsh.io"
-SERVER_PORT = "25565"
-JOIN_TIMEOUT = 150      # saniye: oyun açıldıktan sonra sunucuya girilmezse kapat
-LEAVE_GRACE = 0.4       # saniye: sunucu bağlantısı bu kadar süre yoksa oyunu kapat
-PATCH_VERSION = "v2"    # logo yama mantığı değişirse artır
+KAYIT_SITESI = "https://playsambasmp.netlify.app"
+YENILEME_MS = 30000
+MUZIK = "muzik.wav"
 
 
-BANLIST_PATH = os.path.join(os.getenv('APPDATA'), ".sambasmp", "banlist.txt")
+def kaynak_yolu(ad):
+    taban = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(taban, ad)
 
 
-def res_path(name):
-    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(sys.argv[0])))
-    p = os.path.join(base, name)
-    return p if os.path.exists(p) else name
+class Muzik:
+    """Windows'un kendi çalıcısı; kesintisiz döngü."""
+    def __init__(self, yol, sessiz):
+        self.yol, self.sessiz = yol, sessiz
 
-
-# ==========================================
-# ARKA PLAN VİDEOSU
-# ==========================================
-# Videonun adı "backroundvideo" (ya da "backgroundvideo") olmalı, uzantısı serbest
-# (mp4, mov, avi, wmv, mkv, webm). En uyumlusu H.264 kodlu .mp4 dosyasıdır.
-VIDEO_EXTS = (".mp4", ".mov", ".avi", ".wmv", ".mkv", ".webm", ".m4v")
-VIDEO_NAMES = ("backroundvideo", "backgroundvideo")
-
-
-def find_video():
-    dirs = [getattr(sys, "_MEIPASS", None),
-            os.path.dirname(os.path.abspath(sys.argv[0])),
-            os.getcwd()]
-    for d in dirs:
-        if not d or not os.path.isdir(d):
-            continue
-        for fn in os.listdir(d):
-            stem, ext = os.path.splitext(fn)
-            if stem.lower() in VIDEO_NAMES and ext.lower() in VIDEO_EXTS:
-                return os.path.join(d, fn)
-    return None
-
-
-def safe_video_path(p):
-    """OpenCV, Windows'ta klasör adında Türkçe harf (ö, ı, ş...) olunca videoyu açamaz.
-    Yolda ASCII olmayan karakter varsa videoyu güvenli bir klasöre kopyalar."""
-    if p.isascii():
-        return p
-    for base in (os.environ.get("PUBLIC"), os.environ.get("SystemDrive", "C:") + "\\"):
-        if not base or not base.isascii():
-            continue
-        try:
-            d = os.path.join(base, "SambaSMP")
-            os.makedirs(d, exist_ok=True)
-            dst = os.path.join(d, "bgvideo" + os.path.splitext(p)[1].lower())
-            if not os.path.exists(dst) or os.path.getsize(dst) != os.path.getsize(p):
-                shutil.copyfile(p, dst)
-            return dst
-        except OSError:
-            continue
-    return p
-
-
-def extract_audio(video_path, wav_path):
-    """Videodaki sesi WAV dosyasına çıkarır. imageio-ffmpeg paketi gerekir
-    (pip install imageio-ffmpeg). Başarılıysa True döner."""
-    try:
-        import importlib
-        ffmpeg = importlib.import_module("imageio_ffmpeg").get_ffmpeg_exe()
-    except Exception as e:
-        print("Video sesi için gerekli paket yok: pip install imageio-ffmpeg", e)
-        return False
-    try:
-        flags = 0x08000000 if os.name == "nt" else 0    # siyah konsol penceresi açılmasın
-        r = subprocess.run(
-            [ffmpeg, "-y", "-i", video_path, "-vn", "-acodec", "pcm_s16le",
-             "-ar", "44100", "-ac", "2", wav_path],
-            capture_output=True, creationflags=flags, timeout=180)
-        ok = (r.returncode == 0 and os.path.exists(wav_path)
-              and os.path.getsize(wav_path) > 1000)
-        if not ok:
-            err = r.stderr.decode("utf-8", errors="ignore").strip().splitlines()
-            print("Ses çıkarma başarısız (videoda ses kanalı olmayabilir):",
-                  err[-1] if err else r.returncode)
-        return ok
-    except Exception as e:
-        print("Ses çıkarılamadı:", e)
-        return False
-
-
-def find_audio(original, safe):
-    """Önce videonun yanındaki hazır .wav'a bakar (exe'ye gömülü gelir),
-    yoksa videodan çıkarıp saklar."""
-    pre = os.path.splitext(original)[0] + ".wav"
-    if os.path.exists(pre):
-        return pre
-    vtime = os.path.getmtime(safe)
-    name = "sambasmp_" + os.path.splitext(os.path.basename(safe))[0] + ".wav"
-    for d in (os.path.dirname(safe), tempfile.gettempdir()):
-        wav = os.path.join(d, name)
-        try:
-            if os.path.exists(wav) and os.path.getmtime(wav) >= vtime:
-                return wav
-            if extract_audio(safe, wav):
-                return wav
-        except OSError:
-            continue
-    return None
-
-
-class VideoThread(QThread):
-    """Videoyu ayrı bir thread'de okur (arayüz donmaz), kareleri resim olarak gönderir.
-    Video bitince başa sarar, sonsuz döngüde oynar."""
-    frame_ready = pyqtSignal(QImage)
-    audio_ready = pyqtSignal(str)    # ses dosyası hazır olunca yolunu gönderir
-    looped = pyqtSignal()            # video başa sarınca (sesi de başa almak için)
-
-    def __init__(self, path, size, original=None):
-        super().__init__()
-        self.path = path
-        self.original = original or path
-        self.target = size
-        self.running = True
-
-    def _prep_audio(self):
-        try:
-            print("Video sesi hazırlanıyor...")
-            wav = find_audio(self.original, self.path)
-            if wav:
-                self.audio_ready.emit(wav)
-            else:
-                print("Ses dosyası oluşturulamadı, video sessiz oynayacak.")
-        except Exception as e:
-            print("Ses hazırlanamadı:", e)
-
-    def set_target(self, w, h):
-        self.target = (max(1, w), max(1, h))
-
-    def stop(self):
-        self.running = False
-        self.wait(2000)
-
-    def run(self):
-        cap = cv2.VideoCapture(self.path)
-        if not cap.isOpened():
-            print("Video açılamadı:", self.path)
+    def cal(self):
+        if winsound is None or self.sessiz or not os.path.exists(self.yol):
             return
-        # Sesi görüntüden bağımsız hazırla (ilk seferde birkaç saniye sürebilir)
-        threading.Thread(target=self._prep_audio, daemon=True).start()
-        fps = cap.get(cv2.CAP_PROP_FPS)
-        if not fps or fps < 1 or fps > 240:
-            fps = 30.0
-        skip = max(0, int(round(fps / 30.0)) - 1)    # 60 fps videoda ara kareleri atla
-        delay = 1.0 / (fps / (skip + 1))
-        next_t = time.time()
-
-        while self.running:
-            ok, frame = cap.read()
-            if not ok:
-                cap.set(cv2.CAP_PROP_POS_FRAMES, 0)     # başa sar
-                self.looped.emit()
-                ok, frame = cap.read()
-                if not ok:
-                    break
-            for _ in range(skip):
-                cap.grab()
-
-            # Ekranı kaplayacak şekilde büyüt, ortadan kırp (görüntü bozulmaz)
-            tw, th = self.target
-            fh, fw = frame.shape[:2]
-            scale = max(tw / fw, th / fh)
-            nw = max(tw, int(fw * scale + 0.5))
-            nh = max(th, int(fh * scale + 0.5))
-            interp = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
-            frame = cv2.resize(frame, (nw, nh), interpolation=interp)
-            x0 = (nw - tw) // 2
-            y0 = (nh - th) // 2
-            frame = frame[y0:y0 + th, x0:x0 + tw]
-
-            rgb = np.ascontiguousarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-            img = QImage(rgb.data, tw, th, 3 * tw, QImage.Format_RGB888).copy()
-            self.frame_ready.emit(img)
-
-            next_t += delay
-            wait = next_t - time.time()
-            if wait > 0:
-                time.sleep(wait)
-            else:
-                next_t = time.time()
-        cap.release()
-
-
-# ==========================================
-# 0. ANİMASYONLU BUTON SINIFI
-# ==========================================
-class AnimatedButton(QPushButton):
-    def __init__(self, text, bg_color, hover_color):
-        super().__init__(text)
-        self.bg_color = QColor(bg_color)
-        self.hover_color = QColor(hover_color)
-        self.current_color = self.bg_color
-        self.setCursor(Qt.PointingHandCursor)
-
-        self.anim = QVariantAnimation(self)
-        self.anim.setDuration(250)
-        self.anim.valueChanged.connect(self.update_color)
-
-        self.setStyleSheet(self.get_style(self.current_color.name()))
-
-    def enterEvent(self, event):
-        self.anim.setStartValue(self.current_color)
-        self.anim.setEndValue(self.hover_color)
-        self.anim.start()
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        self.anim.setStartValue(self.current_color)
-        self.anim.setEndValue(self.bg_color)
-        self.anim.start()
-        super().leaveEvent(event)
-
-    def update_color(self, color):
-        self.current_color = color
-        self.setStyleSheet(self.get_style(color.name()))
-
-    def get_style(self, color):
-        return f"""
-            QPushButton {{
-                background-color: {color};
-                color: white;
-                border: 2px solid transparent;
-                border-radius: 6px;
-                padding: 13px;
-                font-size: 16px;
-                font-weight: bold;
-                letter-spacing: 1px;
-            }}
-            QPushButton:focus {{ border: 2px solid #ffffff; }}
-        """
-
-    def keyPressEvent(self, event):
-        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
-            self.click()
-        else:
-            super().keyPressEvent(event)
-
-
-# ==========================================
-# 1. OYUN BAŞLATMA MOTORU
-# ==========================================
-class LauncherThread(QThread):
-    status_signal = pyqtSignal(str)
-    progress_signal = pyqtSignal(int)
-    max_signal = pyqtSignal(int)
-    launch_signal = pyqtSignal(list)
-
-    def __init__(self, username, version):
-        super().__init__()
-        self.username = username
-        self.version = version
-        self.server_ip = SERVER_IP
-        self.minecraft_directory = os.path.join(os.getenv('APPDATA'), ".sambasmp")
-
-    def run(self):
-        callback = {
-            "setStatus": lambda text: self.status_signal.emit(text),
-            "setProgress": lambda value: self.progress_signal.emit(value),
-            "setMax": lambda value: self.max_signal.emit(value)
-        }
-
-        self.status_signal.emit("Oyun dosyaları kontrol ediliyor...")
-
         try:
-            minecraft_launcher_lib.install.install_minecraft_version(
-                self.version, self.minecraft_directory, callback=callback)
-        except Exception as e:
-            self.status_signal.emit(f"Hata! İnternet bağlantınızı veya sürümü kontrol edin. ({e})")
+            winsound.PlaySound(self.yol, winsound.SND_FILENAME | winsound.SND_ASYNC
+                               | winsound.SND_LOOP | winsound.SND_NODEFAULT)
+        except RuntimeError as e:
+            print("Müzik çalınamadı:", e)
+
+    def dur(self):
+        if winsound is None:
             return
-
-        # Mojang logosunu SambaSMP logosuyla değiştirilmiş özel sürümü hazırla
-        launch_version = self.version
         try:
-            self.status_signal.emit("SambaSMP yükleme ekranı hazırlanıyor...")
-            launch_version = self.build_custom_version()
-        except Exception as e:
-            print("Logo yaması başarısız:", e)
-            launch_version = self.version
+            winsound.PlaySound(None, 0)
+        except RuntimeError as e:
+            print("Müzik durdurulamadı:", e)
 
+
+class Kopru(QObject):
+    """Arka plan iş parçacığından arayüz iş parçacığında işlev çağırır."""
+    cagir = pyqtSignal(object)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.cagir.connect(lambda f: f())
+
+    def gonder(self, f, *a):
         try:
-            self.prepare_options()
+            self.cagir.emit(lambda: f(*a))
+        except RuntimeError as e:       # pencere kapanmış
+            print("Arayüz kapalı:", e)
 
-            options = {
-                "username": self.username,
-                "uuid": "",
-                "token": "",
-                "jvmArguments": ["-Xmx4G", "-Xms4G"],
-                "server": self.server_ip,
-                "port": SERVER_PORT,
-                "quickPlayMultiplayer": self.server_ip,
-                "customLaunchArgs": ["--server", self.server_ip, "--port", SERVER_PORT]
-            }
-
-            self.status_signal.emit(f"{self.server_ip} adresine bağlanılıyor...")
-            minecraft_command = minecraft_launcher_lib.command.get_minecraft_command(
-                launch_version, self.minecraft_directory, options)
-            self.launch_signal.emit(minecraft_command)
-        except Exception as e:
-            self.status_signal.emit(f"Hata! Oyun başlatılamadı. ({e})")
-
-    # ---------- MOJANG LOGOSUNU DEĞİŞTİRME ----------
-    # Mojang yükleme ekranı resource pack'ten DEĞİL, doğrudan oyunun .jar dosyasından
-    # okunur. Bu yüzden resource pack çalışmıyordu. Burada orijinal sürümü kopyalayıp
-    # kopyanın jar'ındaki logoyu değiştiriyoruz (orijinal sürüm bozulmaz).
-    def build_logo_texture(self, logo_path):
-        img = QImage(logo_path)
-        if img.isNull():
-            raise RuntimeError("samba.png okunamadı")
-
-        # Yükleme ekranı logoyu 2 yarım olarak çizer: üst yarı = sol taraf, alt yarı = sağ taraf.
-        wide = QImage(1024, 256, QImage.Format_ARGB32)
-        wide.fill(Qt.transparent)
-        scaled = img.scaled(1024, 256, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        p = QPainter(wide)
-        p.drawImage((1024 - scaled.width()) // 2, (256 - scaled.height()) // 2, scaled)
-        p.end()
-
-        out = QImage(512, 512, QImage.Format_ARGB32)
-        out.fill(Qt.transparent)
-        p = QPainter(out)
-        p.drawImage(0, 0, wide, 0, 0, 512, 256)       # sol yarı -> üst
-        p.drawImage(0, 256, wide, 512, 0, 512, 256)   # sağ yarı -> alt
-        p.end()
-
-        buf = QBuffer()
-        buf.open(QIODevice.WriteOnly)
-        out.save(buf, "PNG")
-        return bytes(buf.data())
-
-    def build_custom_version(self):
-        logo_path = res_path("samba.png")
-        if not os.path.exists(logo_path):
-            return self.version
-
-        new_id = f"samba-{self.version}"
-        src_dir = os.path.join(self.minecraft_directory, "versions", self.version)
-        dst_dir = os.path.join(self.minecraft_directory, "versions", new_id)
-        os.makedirs(dst_dir, exist_ok=True)
-
-        src_jar = os.path.join(src_dir, f"{self.version}.jar")
-        src_json = os.path.join(src_dir, f"{self.version}.json")
-        dst_jar = os.path.join(dst_dir, f"{new_id}.jar")
-        dst_json = os.path.join(dst_dir, f"{new_id}.json")
-        marker = os.path.join(dst_dir, ".samba_sig")
-
-        with open(logo_path, "rb") as f:
-            sig = hashlib.sha1(f.read() + PATCH_VERSION.encode()).hexdigest()
-
-        if os.path.exists(dst_jar) and os.path.exists(dst_json) and os.path.exists(marker):
-            with open(marker, "r") as f:
-                if f.read().strip() == sig:
-                    return new_id   # zaten hazır
-
-        texture = self.build_logo_texture(logo_path)
-        entry_name = "assets/minecraft/textures/gui/title/mojangstudios.png"
-        tmp_jar = dst_jar + ".tmp"
-
-        with zipfile.ZipFile(src_jar, "r") as zin, zipfile.ZipFile(tmp_jar, "w", zipfile.ZIP_DEFLATED) as zout:
-            for item in zin.infolist():
-                if item.filename == entry_name:
-                    continue
-                zout.writestr(item, zin.read(item.filename))
-            zout.writestr(entry_name, texture)
-        os.replace(tmp_jar, dst_jar)
-
-        with open(src_json, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        data["id"] = new_id
-        with open(dst_json, "w", encoding="utf-8") as f:
-            json.dump(data, f)
-
-        with open(marker, "w") as f:
-            f.write(sig)
-        return new_id
-
-    # ---------- options.txt AYARLARI ----------
-    def prepare_options(self):
-        # Eski denemeden kalan işe yaramaz resource pack'i temizle
-        shutil.rmtree(os.path.join(self.minecraft_directory, "resourcepacks", "SambaUI"),
-                      ignore_errors=True)
-
-        wanted = {
-            # Kırmızı yerine koyu arka plan: logo daha güzel görünür
-            "darkMojangStudiosBackground": "true",
-        }
-
-        options_path = os.path.join(self.minecraft_directory, "options.txt")
-        lines = []
-        if os.path.exists(options_path):
-            with open(options_path, "r", encoding="utf-8") as f:
-                lines = f.read().splitlines()
-
-        found = set()
-        new_lines = []
-        for line in lines:
-            key = line.split(":", 1)[0]
-            if key in wanted:
-                new_lines.append(f"{key}:{wanted[key]}")
-                found.add(key)
-            elif key == "resourcePacks" and "SambaUI" in line:
-                new_lines.append('resourcePacks:["vanilla"]')
-            else:
-                new_lines.append(line)
-        for key, val in wanted.items():
-            if key not in found:
-                new_lines.append(f"{key}:{val}")
-
-        with open(options_path, "w", encoding="utf-8") as f:
-            f.write("\n".join(new_lines) + "\n")
-
-
-# ==========================================
-# 2. SUNUCU BEKÇİSİ (KICK / BAN / ÇIKIŞ / TEK KİŞİLİK OYUN ENGELLEYİCİ)
-# ==========================================
-# Mantık:
-#  - Oyunun internet bağlantılarına bakar (log kelimelerine güvenmez).
-#  - Oyuncu sunucuya girince "girdi" olarak işaretlenir.
-#  - Sonrasında sunucu bağlantısı koparsa (ESC->Çık, kick, ban, internet gidince)
-#    oyun ANA MENÜYE DÜŞMEDEN kapatılır.
-#  - Hiç sunucuya girmezse JOIN_TIMEOUT sonra kapatılır.
-#  - Ek olarak tek kişilik dünya (integrated server) başlarsa anında kapatılır.
-class GuardThread(QThread):
-    game_closed = pyqtSignal()
-
-    def __init__(self, process, log_path):
-        super().__init__()
-        self.process = process
-        self.log_path = log_path
-        self.started_at = time.time()
-        self.log_file = None
-
-    # --- sunucuya bağlı mı? ---
-    def remote_connections(self):
-        pid = self.process.pid
-        result = []
-        if psutil is not None:
+    def arka_planda(self, is_, bitince):
+        """is_() sonucunu bitince(sonuc, hata) ile arayüze verir."""
+        def calis():
             try:
-                p = psutil.Process(pid)
-                procs = [p] + p.children(recursive=True)
-            except psutil.Error:
-                return result
-            for pr in procs:
-                try:
-                    fn = getattr(pr, "net_connections", None) or pr.connections
-                    for c in fn(kind="tcp"):
-                        if c.status == psutil.CONN_ESTABLISHED and c.raddr:
-                            result.append((c.raddr.ip, c.raddr.port))
-                except psutil.Error:
-                    continue
-        else:
-            try:
-                out = subprocess.check_output(
-                    ["netstat", "-ano", "-p", "TCP"], text=True, errors="ignore",
-                    creationflags=0x08000000)  # CREATE_NO_WINDOW
-            except Exception:
-                return result
-            for line in out.splitlines():
-                parts = line.split()
-                if (len(parts) >= 5 and parts[0] == "TCP"
-                        and parts[3] == "ESTABLISHED" and parts[4] == str(pid)):
-                    ip, _, port = parts[2].rpartition(":")
-                    try:
-                        result.append((ip.strip("[]"), int(port)))
-                    except ValueError:
-                        pass
-        return result
-
-    def is_connected_to_server(self):
-        for ip, port in self.remote_connections():
-            if ip in ("127.0.0.1", "::1"):
-                continue
-            if port in (80, 443, 53):   # Mojang/Microsoft web istekleri, sunucu değil
-                continue
-            return True
-        return False
-
-    # --- tek kişilik dünya başladı mı? ---
-    def singleplayer_started(self):
-        if self.log_file is None:
-            try:
-                if (os.path.exists(self.log_path)
-                        and os.path.getmtime(self.log_path) >= self.started_at - 2):
-                    self.log_file = open(self.log_path, "r", encoding="utf-8", errors="ignore")
-                else:
-                    return False
-            except OSError:
-                return False
-        for _ in range(300):
-            line = self.log_file.readline()
-            if not line:
-                break
-            low = line.lower()
-            if "[chat]" in low:
-                continue
-            if "starting integrated minecraft server" in low:
-                return True
-        return False
-
-    def kill_game(self):
-        try:
-            self.process.kill()
-        except Exception:
-            pass
-
-    def run(self):
-        joined = False
-        lost_since = None
-
-        try:
-            while self.process.poll() is None:
-                now = time.time()
-
-                if self.singleplayer_started():
-                    self.kill_game()
-                    break
-
-                if self.is_connected_to_server():
-                    joined = True
-                    lost_since = None
-                elif joined:
-                    # Sunucuya girmişti ama bağlantı koptu -> kapat
-                    if lost_since is None:
-                        lost_since = now
-                    elif now - lost_since >= LEAVE_GRACE:
-                        self.kill_game()
-                        break
-                elif now - self.started_at > JOIN_TIMEOUT:
-                    # Hiç sunucuya girmedi -> kapat
-                    self.kill_game()
-                    break
-
-                time.sleep(0.1)
-        finally:
-            # hata çıksa da latest.log açık kalmasın
-            if self.log_file:
-                self.log_file.close()
-        self.game_closed.emit()
+                sonuc, hata = is_(), None
+            except Exception as e:      # her hata arayüze mesaj olarak döner
+                sonuc, hata = None, e
+            self.gonder(bitince, sonuc, hata)
+        threading.Thread(target=calis, daemon=True).start()
 
 
-# ==========================================
-# 3. PROFESYONEL ARAYÜZ VE BAN KONTROLÜ
-# ==========================================
 class SambaLauncher(QWidget):
-    def __init__(self):
+    def __init__(self, video_yolu=None, hareketli=None):
         super().__init__()
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.Window | Qt.WindowMinimizeButtonHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setFixedSize(tema.GEN, tema.YUK)
+        self.setWindowTitle("Samba Launcher")
+        self.setStyleSheet(tema.STIL)
 
-        self.setWindowFlags(Qt.FramelessWindowHint | Qt.Window)
-        self.resize(1000, 650)
-        self.oldPos = self.pos()
-
-        # Arka plan: video varsa video, yoksa (varsa) resim, o da yoksa koyu renk
-        self.current_frame = None
-        self.video_thread = None
-        self.sound = None
-        self.audio_path = None
-        self.muted = False
-        self.bg_fallback = QPixmap(res_path("arkaplan.jpg"))
+        self.kopru = Kopru(self)
+        ayarlar = ayar.oku()
+        self.adres = ayarlar.get("sunucu") or sunucu.VARSAYILAN_ADRES
         try:
-            self.setup_video_background()
-        except Exception as e:
-            print("Video arka plan başlatılamadı:", e)
-            self.video_thread = None
+            sunucu.adres_coz(self.adres)
+        except ValueError as e:
+            print("Kayıtlı sunucu adresi geçersiz, varsayılan kullanılıyor:", e)
+            self.adres = sunucu.VARSAYILAN_ADRES
+        self.durum = sunucu.Durum(SORULUYOR)
+        self.mesgul = False
+        self.oyunda = False
+        self.kendiliginden_acildi = False
+        self.bekleyenler = []
+        self.cerceve = None
+        self.surukle = None
+        self.video_yolu = video_yolu if video_yolu is not None else video.videoyu_bul()
+        self.muzik = Muzik(kaynak_yolu(MUZIK), bool(ayarlar.get("sessiz")))
 
-        os.makedirs(os.path.dirname(BANLIST_PATH), exist_ok=True)
-        if not os.path.exists(BANLIST_PATH):
-            with open(BANLIST_PATH, "w", encoding="utf-8") as f:
-                f.write("hileci_oyuncu1\n")
+        self.sorgu = sunucu.Sorgu(self)
+        self.sorgu.bitti.connect(self.sorgu_bitti)
+        self.yenileme = QTimer(self)
+        self.yenileme.setInterval(YENILEME_MS)
+        self.yenileme.timeout.connect(self.periyodik_sorgu)
 
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
+        self._kur(hareketli)
+        self.durum_goster()
+        self.sorgula()
 
-        # ÜST BAR
-        top_bar = QFrame()
-        top_bar.setFixedHeight(42)
-        top_bar.setStyleSheet("background: rgba(0, 0, 0, 100);")
-        top_layout = QHBoxLayout(top_bar)
-        top_layout.setContentsMargins(0, 5, 10, 5)
-        top_layout.setSpacing(5)
+    # ---------- yerleşim ----------
+    def _etiket(self, parent, metin, x, y, w, h, boyut=13, renk=tema.YAZI, aile=tema.GOVDE,
+                kalin=False, kaydir=False):
+        e = QLabel(metin, parent)
+        e.setGeometry(x, y, w, h)
+        e.setWordWrap(kaydir)
+        e.setTextFormat(Qt.PlainText)
+        e.setStyleSheet(f'color: {renk}; font-family: "{aile}"; font-size: {boyut}px; '
+                        f'font-weight: {700 if kalin else 400};')
+        e.setAlignment(Qt.AlignLeft | (Qt.AlignTop if kaydir else Qt.AlignVCenter))
+        return e
 
-        top_layout.addSpacerItem(QSpacerItem(40, 20, QSizePolicy.Expanding, QSizePolicy.Minimum))
+    def _kur(self, hareketli):
+        self.video = video.VideoView(self)
+        self.video.setGeometry(tema.VIDEO)
+        self.logo = CanliLogo(kaynak_yolu("samba.png"), self, hareketli)
+        self.logo.setGeometry(40, 80, 560, 544)
+        self.logo.merkez_y = 240 - 80
 
-        btn_style = """
-            QPushButton { background: transparent; color: #a0a0a0; border: 1px solid rgba(255,255,255,40); border-radius: 4px; font-size: 12px; }
-            QPushButton:hover { background: rgba(255, 255, 255, 30); color: white; border: 1px solid rgba(255,255,255,80);}
-            QPushButton:focus { color: white; border: 1px solid #ffffff; }
-        """
+        Tabela("SAMBA SMP", self).setGeometry(48, 24, 248, 48)
+        self.ses_dugme = BlokDugme("", self, "tas", 20)
+        self.ses_dugme.setGeometry(776, 28, 120, 44)
+        self.ses_dugme.clicked.connect(self.sesi_degistir)
+        self.kucult_dugme = BlokDugme("", self, "tas", ikon="kucult")
+        self.kucult_dugme.setGeometry(904, 28, 48, 44)
+        self.kucult_dugme.clicked.connect(self.showMinimized)
+        self.kapat_dugme = BlokDugme("", self, "tehlike", ikon="kapat")
+        self.kapat_dugme.setGeometry(960, 28, 48, 44)
+        self.kapat_dugme.clicked.connect(self.close)
+        for d, ad in ((self.ses_dugme, "Sesi aç veya kapat"), (self.kucult_dugme, "Küçült"),
+                      (self.kapat_dugme, "Kapat")):
+            d.setAccessibleName(ad)
+            d.setToolTip(ad)
+        self._ses_yaz()
 
-        self.btn_mute = QPushButton("Ses: Açık")
-        self.btn_mute.setFixedSize(80, 32)
-        self.btn_mute.setStyleSheet(btn_style)
-        self.btn_mute.setCursor(Qt.PointingHandCursor)
-        self.btn_mute.clicked.connect(self.toggle_mute)
-        top_layout.addWidget(self.btn_mute)
+        # sunucu tabelası (sol alt)
+        self.tabela = Panel(self)
+        self.durum_kare = QLabel(self.tabela)
+        self.durum_kare.setGeometry(20, 22, 16, 16)
+        self.durum_baslik = self._etiket(self.tabela, "", 48, 12, 328, 36, 28, aile=tema.BASLIK)
+        self.durum_adres = self._etiket(self.tabela, "", 20, 52, 356, 32, 13, tema.SOLUK)
+        self.degistir_dugme = BlokDugme("Değiştir", self.tabela, "tas", 20)
+        self.degistir_dugme.setGeometry(384, 24, 112, 48)
+        self.degistir_dugme.clicked.connect(lambda: self.adres_kutusu(not self.adres_girdi.isVisibleTo(self)))
+        self.adres_girdi = QLineEdit(self.tabela)
+        self.adres_girdi.setGeometry(16, 92, 352, 44)
+        self.adres_girdi.setPlaceholderText("oyun.ornek.com:25565")
+        self.adres_girdi.setAccessibleName("Sunucu adresi")
+        self.adres_girdi.setMaxLength(260)
+        self.adres_girdi.returnPressed.connect(self.adres_kaydet)
+        self.adres_girdi.textEdited.connect(lambda: self._hatali(self.adres_girdi, False))
+        self.kaydet_dugme = BlokDugme("Kaydet", self.tabela, "ikincil", 20)
+        self.kaydet_dugme.setGeometry(376, 92, 120, 44)
+        self.kaydet_dugme.clicked.connect(self.adres_kaydet)
+        self.varsayilan_dugme = BlokDugme("Varsayılana dön", self.tabela, "tas", 20)
+        self.varsayilan_dugme.setGeometry(16, 144, 176, 44)
+        self.varsayilan_dugme.clicked.connect(self.varsayilana_don)
+        self.adres_hatasi = self._etiket(self.tabela, "", 204, 144, 292, 44, 13, tema.HATA, kaydir=True)
+        self.adres_parcalari = (self.adres_girdi, self.kaydet_dugme, self.varsayilan_dugme, self.adres_hatasi)
+        self.adres_kutusu(False)
 
-        self.btn_min = QPushButton("—")
-        self.btn_min.setFixedSize(44, 32)
-        self.btn_min.setStyleSheet(btn_style)
-        self.btn_min.clicked.connect(self.showMinimized)
+        # giriş paneli (sağ)
+        form = Panel(self)
+        form.setGeometry(600, 96, 384, 512)
+        self._etiket(form, "Giriş yap", 24, 16, 336, 44, 40, tema.ALTIN, tema.BASLIK)
+        ad_etiket = self._etiket(form, "Kullanıcı adı", 24, 66, 336, 20, kalin=True)
+        self.ad_girdi = QLineEdit(form)
+        self.ad_girdi.setGeometry(24, 90, 336, 44)
+        self.ad_girdi.setMaxLength(16)
+        self.ad_girdi.setPlaceholderText("Sitedeki kullanıcı adın")
+        ad_etiket.setBuddy(self.ad_girdi)
+        sifre_etiket = self._etiket(form, "Şifre", 24, 146, 336, 20, kalin=True)
+        self.sifre_girdi = QLineEdit(form)
+        self.sifre_girdi.setGeometry(24, 170, 336, 44)
+        self.sifre_girdi.setEchoMode(QLineEdit.Password)
+        self.sifre_girdi.setMaxLength(128)
+        self.sifre_girdi.setPlaceholderText("Sitedeki şifren")
+        sifre_etiket.setBuddy(self.sifre_girdi)
+        for g in (self.ad_girdi, self.sifre_girdi):
+            g.textEdited.connect(lambda _=None, g=g: self._hatali(g, False))
+        self.oyna_dugme = BlokDugme("OYUNA GİR", form, "ana", 30)
+        self.oyna_dugme.setGeometry(24, 232, 336, 56)
+        self.oyna_dugme.clicked.connect(self.oyuna_gir)
+        self.ad_girdi.returnPressed.connect(self.oyna_dugme.click)
+        self.sifre_girdi.returnPressed.connect(self.oyna_dugme.click)
+        self.mesaj = self._etiket(form, "", 24, 298, 336, 58, kaydir=True)
+        self.ilerleme = QProgressBar(form)
+        self.ilerleme.setGeometry(24, 360, 336, 16)
+        self.ilerleme.setTextVisible(False)
+        self.ilerleme.hide()
+        self.kayit_dugme = BlokDugme("Hesap oluştur (web sitesi)", form, "ikincil", 22)
+        self.kayit_dugme.setGeometry(24, 388, 336, 44)
+        self.kayit_dugme.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(KAYIT_SITESI)))
+        self._etiket(form, "Bu, web sitesi hesabının şifresidir. Oyun içindeki /login şifresi ayrıdır "
+                           "ve değişmez.", 24, 444, 336, 48, 13, tema.SOLUK, kaydir=True)
 
-        self.btn_close = QPushButton("X")
-        self.btn_close.setFixedSize(44, 32)
-        self.btn_close.setStyleSheet(btn_style.replace("rgba(255, 255, 255, 30)", "#e74c3c"))
-        self.btn_close.clicked.connect(self.close)
+        sira = (self.ad_girdi, self.sifre_girdi, self.oyna_dugme, self.kayit_dugme, self.degistir_dugme,
+                self.adres_girdi, self.kaydet_dugme, self.varsayilan_dugme, self.ses_dugme,
+                self.kucult_dugme, self.kapat_dugme)
+        for a, b in zip(sira, sira[1:]):
+            QWidget.setTabOrder(a, b)
+        self.ad_girdi.setFocus()
 
-        top_layout.addWidget(self.btn_min)
-        top_layout.addWidget(self.btn_close)
-        for button, name in ((self.btn_mute, "Sesi aç/kapat"), (self.btn_min, "Küçült"), (self.btn_close, "Kapat")):
-            button.setAccessibleName(name)
-            button.setToolTip(name)
-        main_layout.addWidget(top_bar)
+    # ---------- küçük yardımcılar ----------
+    def _hatali(self, girdi, durum):
+        girdi.setProperty("hatali", durum)
+        girdi.style().unpolish(girdi)
+        girdi.style().polish(girdi)
 
-        # ORTA ALAN
-        center_layout = QVBoxLayout()
-        center_layout.setAlignment(Qt.AlignCenter)
-        center_layout.setSpacing(5)
+    def mesaj_yaz(self, metin, tur="bilgi"):
+        renk = {"bilgi": tema.SOLUK, "hata": tema.HATA, "uyari": tema.ALTIN}[tur]
+        self.mesaj.setStyleSheet(f'color: {renk}; font-size: 13px; font-weight: {400 if tur == "bilgi" else 700};')
+        self.mesaj.setText(metin)
+        self.mesaj.setToolTip(metin)
 
-        self.logo_label = QLabel()
-        self.logo_label.setAlignment(Qt.AlignCenter)
-        self.logo_label.setStyleSheet("background: transparent; margin-bottom: 5px;")
+    def _ses_yaz(self):
+        self.ses_dugme.setText("Ses: Kapalı" if self.muzik.sessiz else "Ses: Açık")
+        self.ses_dugme.update()
 
-        pixmap = QPixmap(res_path("samba.png"))
-        if not pixmap.isNull():
-            self.logo_label.setPixmap(pixmap.scaledToWidth(380, Qt.SmoothTransformation))
+    def sesi_degistir(self):
+        self.muzik.sessiz = not self.muzik.sessiz
+        if self.muzik.sessiz:
+            self.muzik.dur()
         else:
-            self.logo_label.setText("SAMBA LAUNCHER")
-            self.logo_label.setStyleSheet("color: white; font-size: 45px; font-weight: bold; background: transparent;")
-        self.add_shadow(self.logo_label)
-        center_layout.addWidget(self.logo_label)
+            self.muzik.cal()
+        ayar.yaz({"sessiz": self.muzik.sessiz})
+        self._ses_yaz()
 
-        title = QLabel("Samba Launcher'a Hoş Geldiniz!")
-        title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet("color: #ffffff; font-size: 16px; font-weight: bold; background: transparent;")
-        self.add_shadow(title)
-        center_layout.addWidget(title)
+    # ---------- sunucu durumu ----------
+    def sorgula(self, sonra=None):
+        """sonra verilirse sonuç gelince bir kez çağrılır."""
+        if sonra:
+            self.bekleyenler.append(sonra)
+        self.sorgu.sor(*sunucu.adres_coz(self.adres))
 
-        subtitle = QLabel("Başlamak için giriş yapın:")
-        subtitle.setAlignment(Qt.AlignCenter)
-        subtitle.setStyleSheet("color: #e2e8f0; font-size: 14px; background: transparent; margin-bottom: 15px;")
-        self.add_shadow(subtitle)
-        center_layout.addWidget(subtitle)
+    def periyodik_sorgu(self):
+        if self.isVisible() and not self.isMinimized() and not self.mesgul:
+            self.sorgula()
 
-        form_frame = QFrame()
-        form_frame.setFixedWidth(420)
-        form_frame.setStyleSheet("""
-            QFrame { background: rgba(15, 20, 35, 180); border-radius: 10px; border: 1px solid rgba(255, 255, 255, 20); }
-        """)
+    def sorgu_bitti(self, durum):
+        onceki, self.durum = self.durum.durum, durum
+        if durum.durum == KAPALI and onceki != KAPALI:
+            if not self.adres_girdi.isVisibleTo(self):
+                self.kendiliginden_acildi = True
+                self.adres_kutusu(True, odakla=False)
+        elif durum.durum == ACIK and self.kendiliginden_acildi and not self.adres_girdi.isModified():
+            self.adres_kutusu(False)
+        self.durum_goster()
+        bekleyenler, self.bekleyenler = self.bekleyenler, []
+        for f in bekleyenler:
+            f(durum)
 
-        form_shadow = QGraphicsDropShadowEffect()
-        form_shadow.setBlurRadius(20)
-        form_shadow.setColor(QColor(0, 0, 0, 200))
-        form_shadow.setOffset(0, 5)
-        form_frame.setGraphicsEffect(form_shadow)
+    def durum_goster(self):
+        d = self.durum
+        baslik, renk = {
+            SORULUYOR: ("Sunucu soruluyor…", tema.ALTIN),
+            ACIK: (f"Sunucu açık · {d.oyuncu}/{d.azami} oyuncu", tema.CIMEN_ACIK),
+            KAPALI: ("Sunucu kapalı", tema.HATA),
+            YOK: ("İnternet bağlantısı yok", tema.SOLUK),
+        }[d.durum]
+        self.durum_baslik.setText(baslik)
+        self.durum_kare.setStyleSheet(f"background: {renk}; border: 4px solid; "
+                                      "border-color: #FFF1D6 #3A2418 #3A2418 #FFF1D6;")
+        olcu = QFontMetrics(tema.yazi(tema.GOVDE, 13))
+        ek = {KAPALI: "Yeni adres yazabilirsin.", YOK: "Bağlantı gelince yeniden sorulur."}.get(d.durum, "")
+        adres = olcu.elidedText(self.adres, Qt.ElideMiddle, 180 if ek else 350)
+        self.durum_adres.setText(f"{adres}  ·  {ek}" if ek else adres)
+        self.durum_adres.setToolTip(self.adres)
+        self._dugme_durumu()
 
-        form_layout = QVBoxLayout(form_frame)
-        form_layout.setContentsMargins(30, 16, 30, 15)
-        form_layout.setSpacing(10)
-
-        self.input_style = input_style = """
-            QLineEdit {
-                background-color: rgba(30, 35, 55, 200); color: #ffffff; border: 1px solid rgba(80, 90, 120, 150);
-                border-radius: 6px; padding: 14px 15px; font-size: 15px;
-            }
-            QLineEdit:focus { border: 1px solid #3e63dd; background-color: rgba(40, 45, 70, 220); }
-        """
-
-        label_style = "color: #e2e8f0; font-size: 13px; font-weight: bold; background: transparent; border: none;"
-        username_label = QLabel("Kullanıcı Adı")
-        username_label.setStyleSheet(label_style)
-        form_layout.addWidget(username_label)
-
-        self.username_input = QLineEdit()
-        username_label.setBuddy(self.username_input)
-        self.username_input.textChanged.connect(lambda: self.username_input.setStyleSheet(self.input_style))
-        self.username_input.setPlaceholderText("Kullanıcı Adı")
-        self.username_input.setStyleSheet(input_style)
-        form_layout.addWidget(self.username_input)
-
-        password_label = QLabel("Şifre")
-        password_label.setStyleSheet(label_style)
-        form_layout.addWidget(password_label)
-
-        self.password_input = QLineEdit()
-        password_label.setBuddy(self.password_input)
-        self.password_input.setPlaceholderText("Şifre")
-        self.password_input.setEchoMode(QLineEdit.Password)
-        self.password_input.setStyleSheet(input_style)
-        form_layout.addWidget(self.password_input)
-
-        self.play_button = AnimatedButton("GİRİŞ YAP", "#3e63dd", "#5a82f5")
-        self.play_button.clicked.connect(self.start_game)
-        # click() devre dışı düğmede bir şey yapmaz: iş sürerken Enter ikinci kez başlatmaz
-        self.username_input.returnPressed.connect(self.play_button.click)
-        self.password_input.returnPressed.connect(self.play_button.click)
-        form_layout.addWidget(self.play_button)
-
-        self.register_btn = QPushButton("HESAP OLUŞTUR (WEB SİTESİ)")
-        self.register_btn.setCursor(Qt.PointingHandCursor)
-        self.register_btn.setStyleSheet("""
-            QPushButton { background: transparent; color: #60a5fa; border: 1px solid transparent; border-radius: 4px; padding: 4px 8px; font-size: 13px; font-weight: bold; margin-top: 5px; }
-            QPushButton:hover { text-decoration: underline; color: #93c5fd; }
-            QPushButton:focus { border: 1px solid #93c5fd; }
-        """)
-        self.register_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://zingy-sable-6a955f.netlify.app/#contact")))
-        form_layout.addWidget(self.register_btn, alignment=Qt.AlignCenter)
-
-        self.status_label = QLabel("")
-        self.status_label.setAlignment(Qt.AlignCenter)
-        self.status_label.setWordWrap(True)
-        self.status_label.setStyleSheet("color: #cbd5e1; font-size: 12px; background: transparent; margin-top: 5px;")
-        form_layout.addWidget(self.status_label)
-
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setValue(0)
-        self.progress_bar.setTextVisible(False)
-        self.progress_bar.setFixedHeight(5)
-        self.progress_bar.setStyleSheet("""
-            QProgressBar { border: none; background-color: rgba(255,255,255,20); border-radius: 2px;}
-            QProgressBar::chunk { background-color: #3e63dd; border-radius: 2px; }
-        """)
-        self.progress_bar.setVisible(False)     # iş başlayana kadar gizli
-        form_layout.addWidget(self.progress_bar)
-
-        center_layout.addWidget(form_frame, alignment=Qt.AlignCenter)
-        main_layout.addLayout(center_layout)
-
-        # ALT BİLGİ
-        main_layout.addSpacerItem(QSpacerItem(20, 40, QSizePolicy.Minimum, QSizePolicy.Expanding))
-
-        footer = QLabel("Hesabınız yok mu? Web sitemizden ücretsiz hesap oluşturabilirsiniz.")
-        footer.setAlignment(Qt.AlignCenter)
-        footer.setStyleSheet("color: #e2e8f0; font-size: 13px; background: transparent; margin-bottom: 25px;")
-        self.add_shadow(footer)
-        main_layout.addWidget(footer)
-
-        order = (self.username_input, self.password_input, self.play_button, self.register_btn,
-                 self.btn_mute, self.btn_min, self.btn_close)
-        for first, second in zip(order, order[1:]):
-            QWidget.setTabOrder(first, second)
-        self.username_input.setFocus()
-
-    def add_shadow(self, widget):
-        shadow = QGraphicsDropShadowEffect()
-        shadow.setBlurRadius(8)
-        shadow.setColor(QColor(0, 0, 0, 200))
-        shadow.setOffset(1, 2)
-        widget.setGraphicsEffect(shadow)
-
-    def setup_video_background(self):
-        if cv2 is None:
-            print("opencv-python yüklü değil, video oynatılamıyor (pip install opencv-python)")
-            return
-        video_path = find_video()
-        if not video_path:
-            return
-        safe = safe_video_path(video_path)
-        self.video_thread = VideoThread(safe, (self.width(), self.height()), original=video_path)
-        self.video_thread.frame_ready.connect(self.on_video_frame)
-        self.video_thread.audio_ready.connect(self.on_audio_ready)
-        self.video_thread.looped.connect(self.on_video_loop)
-        self.video_thread.start()
-
-    def stop_video(self):
-        self.stop_audio()
-        if self.video_thread is not None:
-            self.video_thread.stop()
-            self.video_thread = None
-
-    # ---------- SES ----------
-    def play_audio(self):
-        """Sesi baştan çalar (Windows'ta winsound, yoksa Qt ile). Sonsuz döngüde."""
-        if self.muted or not self.audio_path:
-            return
-        if winsound is not None:
-            try:
-                winsound.PlaySound(self.audio_path,
-                                   winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP)
-                return
-            except Exception as e:
-                print("winsound ile ses çalınamadı:", e)
-        if QSoundEffect is not None:
-            if self.sound is None:
-                self.sound = QSoundEffect(self)
-                self.sound.setSource(QUrl.fromLocalFile(self.audio_path))
-                self.sound.setLoopCount(QSoundEffect.Infinite)
-                self.sound.setVolume(0.7)
-            self.sound.stop()
-            self.sound.play()
+    def _dugme_durumu(self):
+        if self.mesgul:
+            metin, acik = "BEKLE…", False
         else:
-            print("Ses çalıcı bulunamadı, video sessiz.")
+            metin, acik = {KAPALI: ("SUNUCU KAPALI", False), YOK: ("İNTERNET YOK", False)}.get(
+                self.durum.durum, ("OYUNA GİR", True))
+        self.oyna_dugme.setText(metin)
+        self.oyna_dugme.setEnabled(acik)
+        self.oyna_dugme.update()
+        for w in (self.ad_girdi, self.sifre_girdi):
+            w.setReadOnly(self.mesgul)
+        for w in (self.degistir_dugme, self.adres_girdi, self.kaydet_dugme, self.varsayilan_dugme):
+            w.setEnabled(not self.mesgul)
 
-    def stop_audio(self):
-        if winsound is not None:
-            try:
-                winsound.PlaySound(None, winsound.SND_PURGE)
-            except Exception:
-                pass
-        if self.sound is not None:
-            self.sound.stop()
-
-    def on_audio_ready(self, path):
-        if self.video_thread is None or self.audio_path:
-            return
-        self.audio_path = path
-        print("Ses dosyası hazır, çalınıyor:", path)
-        self.play_audio()
-
-    def on_video_loop(self):
-        # Video başa sarınca ses de baştan çalınır, böylece kaymaz
-        self.play_audio()
-
-    def toggle_mute(self):
-        self.muted = not self.muted
-        if self.muted:
-            self.stop_audio()
+    def adres_kutusu(self, ac, odakla=True):
+        h = 204 if ac else 96
+        self.tabela.setGeometry(64, 608 - h, 512, h)
+        for w in self.adres_parcalari:
+            w.setVisible(ac)
+        self.degistir_dugme.setText("Gizle" if ac else "Değiştir")
+        self.degistir_dugme.update()
+        self.adres_hatasi.setText("")
+        self._hatali(self.adres_girdi, False)
+        if ac:
+            self.adres_girdi.setText(self.adres)        # isModified sıfırlanır
+            if odakla:
+                self.adres_girdi.setFocus()
+                self.adres_girdi.selectAll()
         else:
-            self.play_audio()
-        self.btn_mute.setText("Ses: Kapalı" if self.muted else "Ses: Açık")
+            self.kendiliginden_acildi = False
 
-    def on_video_frame(self, img):
-        self.current_frame = img
-        self.update()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if self.video_thread is not None:
-            self.video_thread.set_target(self.width(), self.height())
-
-    def closeEvent(self, event):
-        self.stop_video()
-        super().closeEvent(event)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        r = self.rect()
-        if self.current_frame is not None:
-            painter.drawImage(r, self.current_frame)
-        elif not self.bg_fallback.isNull():
-            painter.drawPixmap(r, self.bg_fallback.scaled(self.size(), Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation))
-        else:
-            painter.fillRect(r, QColor("#0d0d12"))
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self.oldPos = event.globalPos()
-
-    def mouseMoveEvent(self, event):
-        if event.buttons() == Qt.LeftButton:
-            delta = QPoint(event.globalPos() - self.oldPos)
-            self.move(self.x() + delta.x(), self.y() + delta.y())
-            self.oldPos = event.globalPos()
-
-    # BAN KONTROL SİSTEMİ
-    def check_if_banned(self, username):
-        if os.path.exists(BANLIST_PATH):
-            with open(BANLIST_PATH, "r", encoding="utf-8") as file:
-                banned_players = file.read().lower().splitlines()
-            if username.lower() in banned_players:
-                return True
-        return False
-
-    def mark_username_error(self):
-        self.username_input.setStyleSheet(self.input_style + "QLineEdit, QLineEdit:focus { border: 1px solid #ef4444; }")
-        self.username_input.setFocus()
-
-    def start_game(self):
-        username = self.username_input.text().strip()
-
-        if len(username) < 3:
-            self.status_label.setText("Lütfen geçerli bir kullanıcı adı girin.")
-            self.status_label.setStyleSheet("color: #ef4444; font-size: 13px; font-weight: bold; background: transparent;")
-            self.mark_username_error()
+    def adres_kaydet(self):
+        metin = self.adres_girdi.text().strip()
+        try:
+            sunucu.adres_coz(metin)
+        except ValueError as e:
+            self.adres_hatasi.setText(str(e))
+            self._hatali(self.adres_girdi, True)
+            self.adres_girdi.setFocus()
             return
+        self._adres_uygula(metin)
 
-        if self.check_if_banned(username):
-            self.status_label.setText("⛔ BU HESAP SUNUCUDAN UZAKLAŞTIRILDI!")
-            self.status_label.setStyleSheet("color: #ef4444; font-size: 14px; font-weight: bold; background: transparent;")
-            self.mark_username_error()
+    def varsayilana_don(self):
+        self._adres_uygula(sunucu.VARSAYILAN_ADRES)
+
+    def _adres_uygula(self, metin):
+        kayit = None if metin == sunucu.VARSAYILAN_ADRES else metin
+        kaydedildi = ayar.yaz({"sunucu": kayit})
+        self.adres = metin
+        self.adres_kutusu(False)
+        if not kaydedildi:
+            self.mesaj_yaz("Adres kaydedilemedi; yalnızca bu açılışta geçerli.", "uyari")
+        self.durum = sunucu.Durum(SORULUYOR)
+        self.durum_goster()
+        self.sorgula()
+
+    # ---------- giriş ve başlatma ----------
+    def _mesgul_yap(self, mesgul):
+        self.mesgul = mesgul
+        if not mesgul:
+            self.ilerleme.hide()
+        self._dugme_durumu()
+
+    def oyuna_gir(self):
+        if self.mesgul:
             return
+        ad = self.ad_girdi.text().strip()
+        for girdi in (self.ad_girdi, self.sifre_girdi):
+            self._hatali(girdi, False)
+        if not hesap.AD_DESENI.fullmatch(ad):
+            self.mesaj_yaz("Kullanıcı adı 3-16 karakter olmalı: İngilizce harf, rakam ya da alt çizgi.", "hata")
+            self._hatali(self.ad_girdi, True)
+            self.ad_girdi.setFocus()
+            return
+        if not self.sifre_girdi.text():
+            self.mesaj_yaz("Şifreni yaz.", "hata")
+            self._hatali(self.sifre_girdi, True)
+            self.sifre_girdi.setFocus()
+            return
+        self._mesgul_yap(True)
+        self.mesaj_yaz("Sunucu soruluyor…")
+        self.sorgula(lambda d: self._giris_yap(ad, d))
 
-        self.play_button.setEnabled(False)
-        self.progress_bar.setVisible(True)
-        self.play_button.setText("BAĞLANILIYOR...")
-        self.play_button.setStyleSheet("QPushButton { background-color: #475569; color: white; border-radius: 6px; padding: 15px; font-size: 16px; font-weight: bold; }")
+    def _sunucu_engeli(self, d):
+        """Sunucu açık değilse mesaj yazıp True döner."""
+        if d.durum == ACIK:
+            return False
+        self._mesgul_yap(False)
+        self.mesaj_yaz("İnternet bağlantısı yok. Bağlantını kontrol edip tekrar dene." if d.durum == YOK
+                       else "Sunucu kapalı, oyun başlatılmadı. Açılınca tekrar dene ya da adresi değiştir.", "hata")
+        return True
 
-        self.status_label.setText("SambaSMP ayarlanıyor, lütfen bekleyin...")
-        self.status_label.setStyleSheet("color: #cbd5e1; font-size: 12px; background: transparent;")
+    def _giris_yap(self, ad, d):
+        if self._sunucu_engeli(d):
+            return
+        self.mesaj_yaz("Hesap kontrol ediliyor…")
+        sifre = self.sifre_girdi.text()
+        self.kopru.arka_planda(lambda: hesap.giris(ad, sifre), self._giris_bitti)
 
-        self.thread = LauncherThread(username, "1.21.11")
-        self.thread.status_signal.connect(self.status_label.setText)
-        self.thread.max_signal.connect(self.progress_bar.setMaximum)
-        self.thread.progress_signal.connect(self.progress_bar.setValue)
-        self.thread.launch_signal.connect(self.launch_minecraft)
-        self.thread.start()
+    def _giris_bitti(self, oyuncu, hata):
+        self.sifre_girdi.clear()        # başarılı da olsa olmasa da şifre kutuda kalmaz
+        if hata:
+            self._mesgul_yap(False)
+            if isinstance(hata, hesap.GirisHatasi):
+                self.mesaj_yaz(str(hata), "hata")
+            else:
+                self.mesaj_yaz(f"Giriş yapılamadı ({type(hata).__name__}). Tekrar dene.", "hata")
+            self._hatali(self.sifre_girdi, True)
+            self.sifre_girdi.setFocus()
+            return
+        self.ad_girdi.setText(oyuncu)
+        self.ilerleme.setRange(0, 0)
+        self.ilerleme.show()
+        adres, port = sunucu.adres_coz(self.adres)
+        gonder = self.kopru.gonder
+        self.kopru.arka_planda(
+            lambda: oyun.hazirla(
+                oyuncu, adres, port, ayar.OYUN_KLASORU, kaynak_yolu("samba.png"),
+                lambda t: gonder(self.mesaj_yaz, t),
+                lambda v: gonder(self.ilerleme.setValue, v),
+                lambda v: gonder(self.ilerleme.setRange, 0, v)),
+            self._hazir)
 
-    def launch_minecraft(self, command):
-        self.status_label.setText("Oyun başlatılıyor!")
+    def _hazir(self, komut, hata):
+        if hata:
+            self._mesgul_yap(False)
+            self.mesaj_yaz("Oyun dosyaları hazırlanamadı. İnternet bağlantını kontrol edip tekrar dene. "
+                           f"({type(hata).__name__}: {str(hata)[:60]})", "hata")
+            return
+        # indirme uzun sürebilir: başlatmadan hemen önce yeniden sor
+        self.mesaj_yaz("Sunucu soruluyor…")
+        self.sorgula(lambda d: self._baslat(komut, d))
+
+    def _baslat(self, komut, d):
+        if self._sunucu_engeli(d):
+            return
+        log = os.path.join(ayar.OYUN_KLASORU, "logs", "latest.log")
+        try:
+            surec = subprocess.Popen(komut, cwd=ayar.OYUN_KLASORU,
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
+        except OSError as e:
+            self._mesgul_yap(False)
+            self.mesaj_yaz(f"Oyun başlatılamadı: {e.strerror}. Java dosyaları eksik olabilir, tekrar dene.", "hata")
+            return
+        self.oyunda = True
+        self.bekci = oyun.Bekci(surec, log, d.uclar)
         self.hide()
-        self.stop_video()    # oyun açılırken video bilgisayarı yormasın
+        self.video.durdur()     # oyun açılırken video bilgisayarı yormasın
+        self.muzik.dur()
+        self.yenileme.stop()
+        self.kopru.arka_planda(self.bekci.calistir, self._oyun_bitti)
 
-        process = subprocess.Popen(command)
+    def _oyun_bitti(self, sonuc, hata):
+        self.oyunda = False
+        neden, ayrinti = sonuc if sonuc else (oyun.COKTU, type(hata).__name__)
+        if neden == oyun.KAPATTI:
+            QApplication.quit()
+            return
+        metin = {
+            oyun.KOPTU: "Sunucu bağlantısı koptu, oyun kapatıldı."
+                        + (f" Sebep: {ayrinti[:90]}" if ayrinti else ""),
+            oyun.SURE: f"{oyun.JOIN_TIMEOUT} saniye içinde sunucuya girilemedi, oyun kapatıldı.",
+            oyun.TEK: "Tek kişilik dünya açıldığı için oyun kapatıldı. Yalnızca SambaSMP sunucusu oynanır.",
+            oyun.COKTU: f"Oyun beklenmedik şekilde kapandı ({ayrinti}). Ayrıntı: .sambasmp/logs/latest.log",
+        }[neden]
+        self._mesgul_yap(False)
+        for girdi in (self.ad_girdi, self.sifre_girdi):
+            self._hatali(girdi, False)
+        self.showNormal()
+        self.activateWindow()
+        self.mesaj_yaz(metin, "uyari")
+        (self.sifre_girdi if self.ad_girdi.text() else self.ad_girdi).setFocus()
+        self.durum = sunucu.Durum(SORULUYOR)
+        self.durum_goster()
+        self.sorgula()
 
-        appdata = os.getenv('APPDATA')
-        log_path = os.path.join(appdata, ".sambasmp", "logs", "latest.log")
+    # ---------- pencere ----------
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._canlandir()
 
-        self.guard = GuardThread(process, log_path)
-        self.guard.game_closed.connect(QApplication.quit)
-        self.guard.start()
+    def _canlandir(self):
+        if self.oyunda or self.isMinimized():
+            return
+        self.video.baslat(self.video_yolu)
+        self.logo.baslat()
+        self.muzik.cal()
+        self.yenileme.start()
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == e.WindowStateChange:
+            if self.isMinimized():      # küçükken video, logo ve sorgu durur; müzik çalmaya devam eder
+                self.video.durdur()
+                self.logo.durdur()
+                self.yenileme.stop()
+            elif self.isVisible() and not self.oyunda:
+                self.video.baslat(self.video_yolu)
+                self.logo.baslat()
+                self.yenileme.start()
+                self.periyodik_sorgu()
+
+    def closeEvent(self, e):
+        self.video.durdur()
+        self.logo.durdur()
+        self.muzik.dur()
+        self.yenileme.stop()
+        super().closeEvent(e)
+        QApplication.quit()
+
+    def paintEvent(self, _):
+        dpr = self.devicePixelRatioF()
+        if self.cerceve is None or self.cerceve.devicePixelRatio() != dpr:
+            self.cerceve = tema.ada_pixmap(dpr)
+        QPainter(self).drawPixmap(0, 0, self.cerceve)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.surukle = e.globalPos() - self.pos()
+
+    def mouseMoveEvent(self, e):
+        if self.surukle is not None and e.buttons() & Qt.LeftButton:
+            self.move(e.globalPos() - self.surukle)
+
+    def mouseReleaseEvent(self, e):
+        self.surukle = None
+
+
+def ekrana_sigdir():
+    """Çalışma alanı pencereden küçükse (ör. 1920x1080'de %150) bütün arayüzü orantılı küçültür."""
+    if os.name != "nt":
+        return
+    import ctypes
+    from ctypes import wintypes
+    alan = wintypes.RECT()
+    if not ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(alan), 0):   # SPI_GETWORKAREA
+        return
+    try:
+        dpi = ctypes.windll.user32.GetDpiForSystem() / 96
+    except AttributeError:      # eski Windows
+        dpi = 1.0
+    mevcut = float(os.environ.get("QT_SCALE_FACTOR") or 1)
+    olcek = sigdirma_orani((alan.right - alan.left) / dpi, (alan.bottom - alan.top) / dpi, mevcut)
+    if olcek < 1:
+        os.environ["QT_SCALE_FACTOR"] = f"{mevcut * olcek:.4f}"
+
+
+def sigdirma_orani(alan_g, alan_y, mevcut=1.0):
+    return min(1.0, alan_g / (tema.GEN * mevcut), alan_y / (tema.YUK * mevcut))
+
+
+def uygulama_olustur(argv):
+    ekrana_sigdir()
+    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling)
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps)
+    QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    app = QApplication(argv)
+    tema.yazi_tiplerini_yukle(kaynak_yolu)
+    app.setWindowIcon(QIcon(kaynak_yolu("samba.png")))
+    return app
+
+
+def main():
+    app = uygulama_olustur(sys.argv)
+    pencere = SambaLauncher()
+    pencere.show()
+    return app.exec_()
 
 
 if __name__ == "__main__":
-    # build.bat bu seçenekle videonun sesini önceden .wav'a çıkarır (exe'ye gömmek için)
-    if "--extract-audio" in sys.argv:
-        v = find_video()
-        if not v:
-            print("Video bulunamadı, ses çıkarılmadı.")
-        else:
-            sv = safe_video_path(v)
-            tmp_wav = os.path.splitext(sv)[0] + "_tmp.wav"
-            if extract_audio(sv, tmp_wav):
-                shutil.copyfile(tmp_wav, os.path.splitext(v)[0] + ".wav")
-                os.remove(tmp_wav)
-                print("Ses çıkarıldı:", os.path.splitext(v)[0] + ".wav")
-            else:
-                print("Videoda ses yok ya da imageio-ffmpeg kurulu değil, sessiz derlenecek.")
-        sys.exit(0)
-
-    app = QApplication(sys.argv)
-    launcher = SambaLauncher()
-    launcher.show()
-    sys.exit(app.exec_())
+    sys.exit(main())
